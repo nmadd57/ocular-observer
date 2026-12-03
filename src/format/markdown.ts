@@ -27,6 +27,8 @@ export const ALL: FormatOptions = { lists: true, headings: true, wrap: true, spa
 interface Box {
   left: number;
   right: number;
+  /** The rightmost point in the image itself. */
+  edge: number;
   middle: number;
   height: number;
 }
@@ -51,6 +53,11 @@ interface Item {
   marker: string;
   body: string;
 }
+
+/** Endings that leave a sentence unfinished: a broken word, a comma, a joining word. */
+const UNFINISHED = /(?:\p{L}-|,|(?<![\p{L}'’])(?:a|an|the|and|or|but|of|to|with|for|from|by|that|than|is|are|was|be|will))$/iu;
+/** A line of prose that comes this far across the image had no room for more. */
+const FAR_ACROSS = 0.8;
 
 function marker(text: string, weak: Set<string>): Item {
   let found: RegExpExecArray | null;
@@ -92,6 +99,7 @@ function rows(pieces: Piece[]): Row[] {
       box = {
         left: along - line.width / 2,
         right: along + line.width / 2,
+        edge: line.cx + line.width / 2,
         middle: line.cy * cos - line.cx * sin,
         height: line.height,
       };
@@ -103,6 +111,7 @@ function rows(pieces: Piece[]): Row[] {
         last.columns ||= box.left - last.box.right > box.height * 1.5;
         last.text += ` ${text}`;
         last.box.right = Math.max(last.box.right, box.right);
+        last.box.edge = Math.max(last.box.edge, box.edge);
         continue;
       }
     }
@@ -129,7 +138,7 @@ function measure(all: Row[]) {
   };
 }
 
-export function toMarkdownLines(pieces: Piece[], options: FormatOptions = ALL): string {
+export function toMarkdownLines(pieces: Piece[], options: FormatOptions = ALL, imageWidth = Infinity): string {
   const all = rows(pieces);
   const page = measure(all);
   const weakCounts = new Map<string, number>();
@@ -179,11 +188,14 @@ export function toMarkdownLines(pieces: Piece[], options: FormatOptions = ALL): 
     const gap = row.spaced || (!!box && !!before && !amount && drop > Math.max(page.pitch * 1.5, page.height * 1.15));
 
     // A wrapped line: the one above ran to the margin and this one's first word would not have fitted.
+    // The longest line sets that margin, even in a column of short entries, so the text or the image
+    // must also say it carried on. A missed bullet makes list items look just like a wrap.
     const wrapped =
       options.wrap && !!box && !!before && !!previous && !gap && kind === "text" && previous.kind !== "heading" &&
       !previous.row.columns && !/[.!?:;]$/.test(previous.row.text) && /^\p{Ll}/u.test(row.text) &&
       before.right + (row.text.split(/\s+/)[0]!.length + 1) * page.letter > page.right &&
       before.right - page.left > (page.right - page.left) * 0.6 &&
+      (UNFINISHED.test(previous.row.text) || (previous.kind === "text" && before.edge > imageWidth * FAR_ACROSS)) &&
       (previous.kind === "list" ? box.left >= previous.start - box.height * 0.5 : Math.abs(box.left - before.left) < box.height * 1.5);
 
     if (wrapped) {

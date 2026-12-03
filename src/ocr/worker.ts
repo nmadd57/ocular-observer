@@ -189,7 +189,7 @@ async function readPage(id: number, image: ImageBitmap, placement: Placement, fo
   if (!groups) {
     send({ id, type: "info", message: `Image sent to the model: ${image.width} × ${image.height}` });
     const whole = await recognise(reader, id, pixels(image), "", "");
-    return format && reads ? toMarkdownLines(align(whole, reads, format.lists), format) : whole;
+    return format && reads ? toMarkdownLines(align(whole, reads, format.lists), format, image.width) : whole;
   }
   let text = "";
   const pieces: Piece[] = [];
@@ -203,7 +203,7 @@ async function readPage(id: number, image: ImageBitmap, placement: Placement, fo
       pieces.push(...align(part, anchors, format.lists));
     }
   }
-  return format && reads ? toMarkdownLines(pieces, format) : text.trim();
+  return format && reads ? toMarkdownLines(pieces, format, image.width) : text.trim();
 }
 
 self.onmessage = async ({ data }: MessageEvent<TranscribeRequest>) => {

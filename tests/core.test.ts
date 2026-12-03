@@ -182,8 +182,19 @@ describe("Markdown formatting", () => {
       at("fireplaces", 2),
       at("Total due", 3),
       at("on Friday", 4),
-    ]);
+    ], ALL, 850);
     expect(out).toBe("We will supply all materials and remove the old plaster around both fireplaces\nTotal due\non Friday");
+  });
+  it("keeps list items apart when the reader misses their bullets", () => {
+    // Positions as detected on a drawn three-item list where two dots went unread.
+    const item = (text: string, left: number, right: number, cy: number, height: number) =>
+      ({ text, line: { cx: (left + right) / 2, cy, width: right - left, height, angle: 0 } });
+    const out = toMarkdownLines([
+      item("• buy firewood and kindling", 86, 857, 182, 79),
+      item("check the water pump", 122, 761, 313, 65),
+      item("order two spare fuses", 102, 740, 440, 68),
+    ], ALL, 1200);
+    expect(out.split("\n").filter(Boolean)).toEqual(["- buy firewood and kindling", "check the water pump", "order two spare fuses"]);
   });
   it("separates paragraphs, marks headings and joins pieces of one row", () => {
     const out = toMarkdownLines([

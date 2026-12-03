@@ -136,7 +136,7 @@ export async function readEach(page: ImageBitmap, report: Report): Promise<Read[
 
 export async function readLines(page: ImageBitmap, format: Format, report: Report): Promise<string> {
   const reads = await readEach(page, report);
-  return format ? toMarkdownLines(reads, format) : assemble(reads);
+  return format ? toMarkdownLines(reads, format, page.width) : assemble(reads);
 }
 
 /** Frees the line reader's memory before a larger model needs it. */
