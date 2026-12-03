@@ -9,6 +9,7 @@ export interface Settings {
   engine: string;
   pageDevice: string;
   gpuFailed: boolean;
+  format: boolean;
   memosUrl: string;
   memosToken: string;
   memosVisibility: string;
@@ -51,6 +52,7 @@ export function loadSettings(): Settings {
     engine: "",
     pageDevice: "auto",
     gpuFailed: false,
+    format: true,
     memosUrl: "",
     memosToken: "",
     memosVisibility: "PRIVATE",

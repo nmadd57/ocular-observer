@@ -49,6 +49,7 @@
             <option value="gpu">Graphics (GPU)</option>
           </select>
         </label>
+        <label class="row hint check"><input id="format" type="checkbox" /> Format as Markdown: lists, headings and paragraphs</label>
         <div class="row">
           <button id="transcribe" type="button" class="primary" disabled>Transcribe</button>
           <button id="cancel" type="button" hidden>Cancel</button>
@@ -82,8 +83,11 @@
           <button type="button" data-prefix="- ">List</button>
           <button type="button" data-prefix="- [ ] ">Task</button>
           <button type="button" id="join" title="Merge wrapped lines into paragraphs">Join lines</button>
+          <button type="button" id="tidy" title="Turn bullets, numbers and checkboxes into Markdown">Tidy</button>
+          <button type="button" id="toggle-spelling" aria-expanded="false" aria-controls="spelling">Spelling</button>
           <button type="button" id="toggle-preview" aria-pressed="false">Preview</button>
         </div>
+        <div id="spelling" role="region" aria-label="Spelling" hidden></div>
         <textarea id="body" placeholder="Transcribed text appears here. Markdown works." aria-label="Note text in Markdown" spellcheck="true"></textarea>
         <div id="preview" class="preview" hidden></div>
 

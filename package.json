@@ -13,11 +13,14 @@
   },
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
+    "dictionary-en": "4.0.0",
     "dompurify": "3.5.1",
     "marked": "18.4.0",
+    "nspell": "2.1.5",
     "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0"
   },
   "devDependencies": {
+    "@types/nspell": "2.1.6",
     "@webgpu/types": "0.1.74",
     "jsdom": "31.0.1",
     "typescript": "7.0.2",

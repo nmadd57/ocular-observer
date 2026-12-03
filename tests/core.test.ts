@@ -3,6 +3,9 @@ import { baseUrl } from "../src/export/http";
 import { fileName, toMarkdown } from "../src/export/markdown";
 import { sendToMemos } from "../src/export/memos";
 import { sendToOutline } from "../src/export/outline";
+import { align } from "../src/format/align";
+import { tidy, toMarkdownLines } from "../src/format/markdown";
+import { findUnknown, replaceWord, suggestions, type Speller } from "../src/spell/check";
 import { cleanPage } from "../src/ocr/cleanup";
 import { detectorSize, linesFromMap } from "../src/ocr/detect";
 import { assemble } from "../src/ocr/layout";
@@ -127,6 +130,88 @@ describe("text cleanup", () => {
     expect(toggleLinePrefix(listed, "- ").text).toBe("a\nb");
     expect(toggleLinePrefix(listed, "- [ ] ").text).toBe("- [ ] a\n- [ ] b");
     expect(wrapSelection({ text: "a b", start: 2, end: 3 }, "**").text).toBe("a **b**");
+  });
+});
+
+describe("Markdown formatting", () => {
+  /** A line of writing at a given row, as wide as its text. */
+  const at = (text: string, row: number, { left = 100, height = 40 } = {}) => ({
+    text,
+    line: { cx: left + (text.length * 20) / 2, cy: 100 + row * 60, width: text.length * 20, height, angle: 0 },
+  });
+
+  it("finds lists, checkboxes and numbers", () => {
+    const out = toMarkdownLines([
+      at("Shopping for the cabin", 0),
+      at("• milk", 1),
+      at("-eggs", 2),
+      at("- brown ones", 3, { left: 170 }),
+      at("[] firewood", 4),
+      at("☑ matches", 5),
+      at("1) leave early", 6),
+    ]);
+    expect(out).toBe("Shopping for the cabin\n\n- milk\n- eggs\n  - brown ones\n- [ ] firewood\n- [x] matches\n1. leave early");
+  });
+  it("restores a bullet dropped between two others, and needs larger letters for a heading", () => {
+    expect(toMarkdownLines([at("• buy wood", 0), at("check pump", 1, { left: 135 }), at("• spare fuses", 2)])).toBe("- buy wood\n- check pump\n- spare fuses");
+    const out = toMarkdownLines([at("one two three", 0), at("four five six", 1), at("Seven eight", 2, { height: 70 }), at("nine ten more", 3)]);
+    expect(out).not.toContain("#");
+  });
+  it("leaves numbers that are not lists alone", () => {
+    const text = "**Total** due\n555-123-4567\n01234\n$450.00\n-5 degrees\n3.5 inches";
+    expect(tidy(text)).toBe(text);
+  });
+  it("trusts a doubtful bullet only when it repeats", () => {
+    expect(tidy("o apples")).toBe("o apples");
+    expect(tidy("o apples\no pears")).toBe("- apples\n- pears");
+  });
+  it("rejoins wrapped sentences but keeps deliberate breaks", () => {
+    const out = toMarkdownLines([
+      at("We will supply all materials and re-", 0),
+      at("move the old plaster around both", 1),
+      at("fireplaces", 2),
+      at("Total due", 3),
+      at("on Friday", 4),
+    ]);
+    expect(out).toBe("We will supply all materials and remove the old plaster around both fireplaces\nTotal due\non Friday");
+  });
+  it("separates paragraphs, marks headings and joins pieces of one row", () => {
+    const out = toMarkdownLines([
+      { text: "Garage", line: { cx: 220, cy: 100, width: 240, height: 70, angle: 0 } },
+      at("paint the door", 1),
+      at("fix light", 2),
+      at("today", 2, { left: 600 }),
+      at("order salt", 3),
+      at("call Sam", 6),
+    ]);
+    expect(out).toBe("## Garage\n\npaint the door\nfix light today\norder salt\n\ncall Sam");
+  });
+  it("splits lines a model ran together, following the lines on the page", () => {
+    const lines = ["replace the rack fan", "invoice is still open", "test the generator"].map((t, i) => at(t, i).line);
+    const pieces = align("replace the rack fan invoice is still open test the generator", lines);
+    expect(pieces.map((p) => p.text)).toEqual(["replace the rack fan", "invoice is still open", "test the generator"]);
+    expect(align("replace the rack fan\ninvoice is still open test the generator", lines).map((p) => p.line)).toEqual(lines);
+    expect(align("a\nb\nc\nd", lines).every((p) => !p.line)).toBe(true);
+  });
+});
+
+describe("spelling", () => {
+  const words = new Set(["the", "kitchen", "materials", "areas", "call"]);
+  const speller: Speller = {
+    correct: (w) => words.has(w.toLowerCase()),
+    suggest: (w) => (w.toLowerCase() === "materals" ? ["materials"] : []),
+  };
+  it("skips codes, links, short capitals and personal words", () => {
+    const found = findUnknown("The Kitehen 4th PTO `zzz` https://zz.test/qq me@zz.test Sam Kitehen", speller, new Set(["sam"]));
+    expect(found).toEqual([{ word: "Kitehen", count: 2, index: 4 }]);
+  });
+  it("suggests lookalike letters and keeps capitals", () => {
+    expect(suggestions("Kitehen", speller)).toEqual(["Kitchen"]);
+    expect(suggestions("areos", speller)).toEqual(["areas"]);
+    expect(suggestions("materals", speller)).toEqual(["materials"]);
+  });
+  it("replaces whole words only", () => {
+    expect(replaceWord("cal calm cal. cal's", "cal", "call")).toBe("call calm call. cal's");
   });
 });
 

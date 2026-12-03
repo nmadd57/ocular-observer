@@ -1,5 +1,6 @@
 /** The Standard engine: find each line of writing, then read the lines one at a time. */
 import * as ort from "onnxruntime-web/webgpu";
+import { toMarkdownLines } from "../format/markdown";
 import { detectorInput, detectorSize, linesFromMap, type Line } from "./detect";
 import { download, type ModelFile } from "./download";
 import { assemble, type Read } from "./layout";
@@ -106,7 +107,7 @@ export async function locateLines(page: ImageBitmap, report: Report): Promise<Li
   return findLines(await loadDetector(report), page);
 }
 
-export async function readLines(page: ImageBitmap, report: Report): Promise<string> {
+export async function readLines(page: ImageBitmap, format: boolean, report: Report): Promise<string> {
   report.status("Loading model…");
   models ??= load(report).catch((error) => {
     models = undefined;
@@ -128,5 +129,5 @@ export async function readLines(page: ImageBitmap, report: Report): Promise<stri
     reads.push({ line, text: score >= MIN_CONFIDENCE ? text : "" });
     report.partial(assemble(reads));
   }
-  return assemble(reads);
+  return format ? toMarkdownLines(reads) : assemble(reads);
 }

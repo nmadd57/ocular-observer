@@ -1,6 +1,7 @@
 node_modules/
 dist/
 public/ort/
+public/dict/
 *.log
 .env*
 *.jpg

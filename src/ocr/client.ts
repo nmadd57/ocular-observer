@@ -16,6 +16,7 @@ function stop() {
 export function transcribe(
   engine: EngineId,
   placement: Placement,
+  format: boolean,
   image: ImageBitmap,
   onProgress: (p: Progress) => void,
 ): Promise<string> {
@@ -44,7 +45,7 @@ export function transcribe(
       stop();
       reject(new Error(event.message || "The OCR worker crashed, possibly out of memory."));
     };
-    const request: TranscribeRequest = { id, engine, placement, image };
+    const request: TranscribeRequest = { id, engine, placement, format, image };
     active.postMessage(request, [image]);
   });
 }

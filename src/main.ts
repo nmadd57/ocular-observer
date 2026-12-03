@@ -3,11 +3,13 @@ import { isolate } from "./isolate";
 import { listCollections, sendToOutline } from "./export/outline";
 import { sendToMemos, type Visibility } from "./export/memos";
 import { fileName, toMarkdown } from "./export/markdown";
+import { tidy } from "./format/markdown";
 import { cancel, transcribe } from "./ocr/client";
 import { ENGINES, type EngineId, type Placement } from "./ocr/engines";
 import { SIZES, isGpuFailure, placements, type Choice } from "./ocr/limits";
 import { loadCurrentId, loadNotes, loadSettings, newNote, saveNotes, saveSettings, type StoredNote } from "./store";
 import { createProgress } from "./ui/progress";
+import { createSpelling } from "./ui/spelling";
 import { joinWrappedLines, toggleLinePrefix, wrapSelection, type Edit } from "./ui/format";
 import { createPages } from "./ui/pages";
 import { renderMarkdown } from "./ui/preview";
@@ -35,6 +37,7 @@ let note: StoredNote = notes.find((n) => n.id === loadCurrentId()) ?? notes[0] ?
 if (!notes.includes(note)) notes.unshift(note);
 let pageCount = 0;
 let running = false;
+let spelling: ReturnType<typeof createSpelling> | undefined;
 let stopRequested = false;
 let hasGpu = false;
 
@@ -62,7 +65,7 @@ $("theme").onclick = () => setTheme(document.documentElement.dataset.theme === "
 /* ---------- Notes and editor ---------- */
 function listNotes() {
   noteList.replaceChildren(
-    ...notes.map((n) => new Option(n.title || n.body.trim().split("\n")[0]?.slice(0, 50) || "Empty note", n.id)),
+    ...notes.map((n) => new Option(n.title || n.body.trim().split("\n")[0]?.replace(/^(#{1,6}|- \[[ x]\]|-|\d+\.)\s+/, "").slice(0, 50) || "Empty note", n.id)),
   );
   noteList.value = note.id;
 }
@@ -72,6 +75,7 @@ function showNote() {
   body.value = note.body;
   listNotes();
   if (!preview.hidden) preview.replaceChildren(renderMarkdown(body.value));
+  spelling?.reset();
   say("");
 }
 
@@ -145,6 +149,20 @@ for (const button of document.querySelectorAll<HTMLButtonElement>("[data-wrap]")
   button.onclick = () => apply((edit) => wrapSelection(edit, button.dataset.wrap!));
 }
 $("join").onclick = () => apply(({ text }) => ({ text: joinWrappedLines(text), start: 0, end: 0 }));
+$("tidy").onclick = () => apply(({ text }) => ({ text: tidy(text), start: 0, end: 0 }));
+spelling = createSpelling({
+  panel: $("spelling"),
+  toggle: $("toggle-spelling"),
+  editor: body,
+  show: () => setPreview(false),
+  replace: (text) => apply(() => ({ text, start: 0, end: 0 })),
+});
+const format = $<HTMLInputElement>("format");
+format.checked = settings.format;
+format.onchange = () => {
+  settings.format = format.checked;
+  saveSettings(settings);
+};
 
 /* ---------- Photos ---------- */
 const pages = createPages(
@@ -254,6 +272,7 @@ function setRunning(value: boolean) {
   running = value;
   pages.lock(value);
   engineBox.disabled = value;
+  format.disabled = value;
   placement.disabled = value;
   $("transcribe").disabled = value || pageCount === 0;
   $("cancel").hidden = !value;
@@ -297,7 +316,7 @@ $("transcribe").onclick = async () => {
         const image = await snapshot(SIZES[engine === "page" && tries[attempt] === "cpu" ? "pageOnProcessor" : engine]);
         if (stopRequested) throw new DOMException("Cancelled", "AbortError");
         try {
-          text = await transcribe(engine, tries[attempt]!, image, (update) => {
+          text = await transcribe(engine, tries[attempt]!, format.checked, image, (update) => {
             if (update.type === "download") {
               const mb = (n: number) => Math.round(n / 1e6);
               progress.show(`${prefix}Loading model: ${mb(update.loaded)} of ${mb(update.total)} MB`, "download");
@@ -325,6 +344,7 @@ $("transcribe").onclick = async () => {
       else say("No writing was found on a page. Try cropping closer or better light.", true);
     }
     progress.finish("Done. Check the text against your notes.");
+    spelling?.refresh();
     partial.textContent = "";
     bar.hidden = true;
   } catch (error) {

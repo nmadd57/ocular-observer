@@ -7,7 +7,11 @@ Live at [ocular.observer](https://ocular.observer).
 
 - Photos are processed on your device and never uploaded.
 - Crop and rotate, several pages per note.
-- Markdown editor with preview; notes are saved in your browser.
+- Transcriptions are laid out as Markdown: bullets, numbered lists, checkboxes
+  and larger headings are recognised from the writing and where it sits, and
+  wrapped sentences are rejoined. This can be switched off.
+- Markdown editor with preview and a spell checker (US English, with a personal
+  word list); notes are saved in your browser.
 - Download `.md`, copy, share, or send to [Memos](https://usememos.com) or
   [Outline](https://www.getoutline.com).
 - Dark theme by default, with a light one.
@@ -45,6 +49,9 @@ them. The page reloads once on the first visit.
 
 Handwriting recognition makes mistakes, especially with names and numbers.
 Always check the output against the original.
+
+The spelling dictionary is [dictionary-en](https://github.com/wooorm/dictionaries)
+(MIT and BSD), served from this site with its licence at `/dict/LICENSE.txt`.
 
 ## Exporting to self-hosted apps
 

@@ -1,4 +1,4 @@
-// Serve the ONNX Runtime WebAssembly from our own origin instead of a CDN.
+// Serve the ONNX Runtime WebAssembly and the spelling dictionary from our own origin.
 import { copyFileSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -10,4 +10,11 @@ for (const variant of ["", ".asyncify"]) {
     const name = `ort-wasm-simd-threaded${variant}.${ext}`;
     copyFileSync(new URL(name, from), new URL(name, to));
   }
+}
+
+const words = new URL("../node_modules/dictionary-en/", import.meta.url);
+const dict = new URL("../public/dict/", import.meta.url);
+mkdirSync(fileURLToPath(dict), { recursive: true });
+for (const [source, name] of [["index.aff", "en.aff"], ["index.dic", "en.dic"], ["license", "LICENSE.txt"]]) {
+  copyFileSync(new URL(source, words), new URL(name, dict));
 }

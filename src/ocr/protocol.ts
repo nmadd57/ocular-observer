@@ -4,6 +4,8 @@ export interface TranscribeRequest {
   id: number;
   engine: EngineId;
   placement: Placement;
+  /** Lay the text out as Markdown. */
+  format: boolean;
   image: ImageBitmap;
 }
 

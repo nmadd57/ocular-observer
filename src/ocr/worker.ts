@@ -7,6 +7,8 @@ import {
   type PretrainedModelOptions,
   type ProgressInfo,
 } from "@huggingface/transformers";
+import { align } from "../format/align";
+import { tidy, toMarkdownLines, type Piece } from "../format/markdown";
 import { cleanPage } from "./cleanup";
 import { ENGINES, type EngineId, type Placement } from "./engines";
 import type { TranscribeRequest, WorkerMessage } from "./protocol";
@@ -157,7 +159,7 @@ function compose(page: ImageBitmap, placed: Placed[]): RawImage {
   return new RawImage(ctx.getImageData(0, 0, TILE.width, TILE.height).data, TILE.width, TILE.height, 4).rgb();
 }
 
-async function readPage(id: number, image: ImageBitmap, placement: Placement): Promise<string> {
+async function readPage(id: number, image: ImageBitmap, placement: Placement, format: boolean): Promise<string> {
   // Find the lines first: the detector is small, and a blank page needs no large model.
   let groups: Placed[][] | undefined;
   if (placement === "gpu") {
@@ -177,24 +179,27 @@ async function readPage(id: number, image: ImageBitmap, placement: Placement): P
 
   if (!groups) {
     send({ id, type: "info", message: `Image sent to the model: ${image.width} × ${image.height}` });
-    return recognise(reader, id, pixels(image), "", "");
+    const whole = await recognise(reader, id, pixels(image), "", "");
+    return format ? tidy(whole) : whole;
   }
   let text = "";
+  const pieces: Piece[] = [];
   for (const [index, group] of groups.entries()) {
     const before = text ? `${text}\n` : "";
     const part = await recognise(reader, id, compose(image, group), `Part ${index + 1} of ${groups.length}: `, before);
     text = before + part;
     send({ id, type: "partial", text });
+    pieces.push(...align(part, group.map((placed) => placed.line)));
   }
-  return text.trim();
+  return format ? toMarkdownLines(pieces) : text.trim();
 }
 
 self.onmessage = async ({ data }: MessageEvent<TranscribeRequest>) => {
-  const { id, engine, placement, image } = data;
+  const { id, engine, placement, format, image } = data;
   current = id;
   useThreads(engine);
   try {
-    const text = await (engine === "page" ? readPage(id, image, placement) : readLines(image, reportFor(id)));
+    const text = await (engine === "page" ? readPage(id, image, placement, format) : readLines(image, format, reportFor(id)));
     send({ id, type: "done", text });
   } catch (error) {
     send({ id, type: "error", message: error instanceof Error ? error.message : String(error) });
