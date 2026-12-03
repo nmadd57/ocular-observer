@@ -31,13 +31,13 @@ repository (Apache-2.0).
 | Setting | Notes |
 | --- | --- |
 | Automatic | GPU if there is one. If it fails, carries on with the processor and does not try the GPU again until you change the setting |
-| Processor only | No GPU needed. About 3 minutes a page on an Intel i5-1334U |
-| Graphics (GPU) | Fastest where it works |
-| GPU for the image, processor for the text | For graphics that fail partway through |
+| Processor only | No GPU needed; reads the whole page at once. About 3 minutes a page on an Intel i5-1334U |
+| Graphics (GPU) | Cuts the page into small tiles of a few lines each |
 
-Images are shrunk to about one megapixel (0.6 on the processor) to fit in
-memory. On a Framework Laptop 12 (i5-1334U, Brave on Linux) running everything
-on the GPU hangs it, and the kernel resets the graphics.
+On the GPU the lines found by the Standard detector are packed into 672 × 336
+tiles. On Intel Iris Xe (i5-1334U, Linux) the model is correct at that size, but
+from 784 × 448 up the image features come back as zeros or the GPU hangs. On the
+processor the page is shrunk to 0.6 megapixels to fit in WebAssembly's memory.
 
 Using several processor cores needs cross-origin isolation, which GitHub Pages
 cannot enable with headers, so a small service worker (`public/isolate.js`) adds

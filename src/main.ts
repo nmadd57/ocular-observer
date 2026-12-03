@@ -234,8 +234,8 @@ async function chooseEngine() {
   radio(settings.engine === "page" ? "page" : "lines").checked = true;
   showPlacement();
   hasGpu = Boolean(await navigator.gpu?.requestAdapter().catch(() => null));
-  if (!hasGpu) for (const option of placement.options) option.disabled = option.value === "gpu" || option.value === "mixed";
-  if (placement.selectedOptions[0]?.disabled) placement.value = "auto";
+  if (!hasGpu) for (const option of placement.options) option.disabled = option.value === "gpu";
+  if (!placement.value || placement.selectedOptions[0]?.disabled) placement.value = "auto";
 }
 void chooseEngine();
 engineBox.onchange = () => {

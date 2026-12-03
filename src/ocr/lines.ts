@@ -26,27 +26,35 @@ export interface Report {
   partial(text: string): void;
 }
 
-async function load(report: Report) {
+let progress: number[] = [0, 0];
+
+function fetchModel(index: 0 | 1, report: Report) {
   const files = [DETECTOR, RECOGNISER];
-  const total = files.reduce((sum, file) => sum + file.bytes, 0);
-  const loaded = files.map(() => 0);
-  const [detector, recogniser] = await Promise.all(
-    files.map((file, index) =>
-      download(file, (bytes) => {
-        loaded[index] = bytes;
-        report.download(loaded[0]! + loaded[1]!, total);
-      }),
-    ),
-  );
+  return download(files[index]!, (bytes) => {
+    progress[index] = bytes;
+    report.download(progress[0]! + progress[1]!, files.slice(0, index === 0 ? 1 : 2).reduce((sum, f) => sum + f.bytes, 0));
+  });
+}
+
+const options: ort.InferenceSession.SessionOptions = { executionProviders: ["wasm"] };
+let detectorSession: Promise<ort.InferenceSession> | undefined;
+
+function loadDetector(report: Report) {
+  detectorSession ??= fetchModel(0, report)
+    .then((data) => ort.InferenceSession.create(data, options))
+    .catch((error) => {
+      detectorSession = undefined;
+      throw error;
+    });
+  return detectorSession;
+}
+
+async function load(report: Report) {
+  const [detector, data] = await Promise.all([loadDetector(report), fetchModel(1, report)]);
   const response = await fetch(`${import.meta.env.BASE_URL}models/pp-ocrv6-characters.json`);
   if (!response.ok) throw new Error("Could not load the character list.");
   const characters: string[] = await response.json();
-  const options: ort.InferenceSession.SessionOptions = { executionProviders: ["wasm"] };
-  return {
-    detector: await ort.InferenceSession.create(detector!, options),
-    recogniser: await ort.InferenceSession.create(recogniser!, options),
-    characters,
-  };
+  return { detector, recogniser: await ort.InferenceSession.create(data, options), characters };
 }
 
 let models: ReturnType<typeof load> | undefined;
@@ -57,7 +65,7 @@ async function run(session: ort.InferenceSession, data: Float32Array, width: num
   return output[session.outputNames[0]!]!;
 }
 
-function context(width: number, height: number) {
+export function context(width: number, height: number) {
   const ctx = new OffscreenCanvas(width, height).getContext("2d", { willReadFrequently: true })!;
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, width, height);
@@ -91,6 +99,11 @@ async function findLines(session: ort.InferenceSession, page: ImageBitmap): Prom
     width: line.width * scale,
     height: line.height * scale,
   }));
+}
+
+/** Where the lines of writing are, using only the small detector model. */
+export async function locateLines(page: ImageBitmap, report: Report): Promise<Line[]> {
+  return findLines(await loadDetector(report), page);
 }
 
 export async function readLines(page: ImageBitmap, report: Report): Promise<string> {

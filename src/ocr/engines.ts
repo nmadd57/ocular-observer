@@ -1,7 +1,7 @@
 export type EngineId = "lines" | "page";
 
-/** Where the Full page model runs. "mixed" looks at the image on the GPU and writes on the processor. */
-export type Placement = "gpu" | "mixed" | "cpu";
+/** Where the Full page model runs. */
+export type Placement = "gpu" | "cpu";
 
 export interface Engine {
   id: EngineId;

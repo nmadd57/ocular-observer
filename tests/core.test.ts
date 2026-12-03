@@ -7,6 +7,7 @@ import { cleanPage } from "../src/ocr/cleanup";
 import { detectorSize, linesFromMap } from "../src/ocr/detect";
 import { assemble } from "../src/ocr/layout";
 import { decode, recogniserWidth } from "../src/ocr/recognize";
+import { TILE, tiles } from "../src/ocr/tiles";
 import { SIZES, isGpuFailure, placements, scaleFor } from "../src/ocr/limits";
 import { duration, joinWrappedLines, toggleLinePrefix, wrapSelection } from "../src/ui/format";
 
@@ -46,6 +47,27 @@ describe("line detection", () => {
   });
 });
 
+describe("GPU tiles", () => {
+  const line = (cy: number, width = 900, height = 80) => ({ cx: 100 + width / 2, cy, width, height, angle: 0 });
+  it("keeps every line, in order, inside tiles of the fixed size", () => {
+    const lines = Array.from({ length: 17 }, (_, i) => line(100 + i * 90, i % 3 ? 900 : 400));
+    const out = tiles(lines);
+    expect(out.flat().map((p) => p.line)).toEqual(lines);
+    expect(out.length).toBeGreaterThan(2);
+    for (const { line: l, x, y, scale } of out.flat()) {
+      expect(x - (l.width * scale) / 2).toBeGreaterThanOrEqual(0);
+      expect(x + (l.width * scale) / 2).toBeLessThanOrEqual(TILE.width);
+      expect(y + (l.height * scale) / 2).toBeLessThanOrEqual(TILE.height);
+      expect(l.height * scale).toBeGreaterThan(30);
+    }
+  });
+  it("shrinks a line that is too large on its own, and handles none", () => {
+    const only = tiles([line(500, 3000, 900)])[0]![0]!;
+    expect(900 * only.scale).toBeLessThanOrEqual(TILE.height);
+    expect(tiles([])).toEqual([]);
+  });
+});
+
 describe("line recognition", () => {
   it("collapses repeats, drops blanks and adds spaces", () => {
     const characters = ["a", "b"];
@@ -71,15 +93,16 @@ describe("line recognition", () => {
 
 describe("model limits", () => {
   it("caps the area of images for the Full page model", () => {
-    const scale = scaleFor(3000, 2250, SIZES.page);
-    expect(3000 * scale * 2250 * scale).toBeLessThanOrEqual(SIZES.page.maxPixels * 1.001);
-    expect(scaleFor(400, 300, SIZES.page)).toBe(1);
+    const size = SIZES.pageOnProcessor;
+    const scale = scaleFor(3000, 2250, size);
+    expect(3000 * scale * 2250 * scale).toBeLessThanOrEqual(size.maxPixels * 1.001);
+    expect(scaleFor(400, 300, size)).toBe(1);
   });
   it("does not go back to a GPU that failed, unless asked", () => {
     expect(placements("auto", true, false)).toEqual(["gpu", "cpu"]);
     expect(placements("auto", true, true)).toEqual(["cpu"]);
     expect(placements("auto", false, false)).toEqual(["cpu"]);
-    expect(placements("mixed", true, true)).toEqual(["mixed"]);
+    expect(placements("gpu", true, true)).toEqual(["gpu"]);
   });
   it("tells a lost graphics device from other failures", () => {
     expect(isGpuFailure("failed to call OrtRun(). ... [Device] is lost.")).toBe(true);
