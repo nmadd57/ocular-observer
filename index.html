@@ -49,7 +49,13 @@
         <div id="progress" hidden>
           <p id="status" role="status"></p>
           <progress id="bar" max="1"></progress>
+          <p id="timing" class="hint"></p>
           <pre id="partial"></pre>
+          <details id="details">
+            <summary>Details</summary>
+            <pre id="log"></pre>
+            <button id="copy-log" type="button">Copy details</button>
+          </details>
         </div>
         <p class="hint">The model is downloaded from Hugging Face the first time and then kept by your browser. Your photos are processed on this device.</p>
       </section>

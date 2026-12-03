@@ -43,6 +43,10 @@ async function loadPageReader() {
   const adapter = await navigator.gpu?.requestAdapter();
   if (!adapter) throw new Error("This browser has no usable WebGPU adapter. Use the Standard engine instead.");
   const dtype = adapter.features.has("shader-f16") ? "q4f16" : "q4";
+  const { vendor, architecture, description } = adapter.info ?? {};
+  const gpu = [vendor, architecture, description].filter(Boolean).join(" ") || "not disclosed";
+  const buffer = Math.round(adapter.limits.maxBufferSize / 2 ** 20);
+  send({ id: current, type: "info", message: `GPU: ${gpu}; largest buffer ${buffer} MB; weights ${dtype}` });
   const { model, revision } = ENGINES.page;
   const processor = await AutoProcessor.from_pretrained(model, { revision });
   const network = await AutoModelForImageTextToText.from_pretrained(model, {
@@ -119,17 +123,36 @@ async function readPage(id: number, image: ImageBitmap): Promise<string> {
   });
   const { processor, network } = await pageReader;
 
-  send({ id, type: "status", message: "Reading page…" });
+  send({ id, type: "status", message: "Preparing the image…" });
+  send({ id, type: "info", message: `Image sent to the model: ${image.width} × ${image.height}` });
   const canvas = draw(image);
   const prompt = processor.apply_chat_template(
     [{ role: "user", content: [{ type: "image" }, { type: "text", text: "Text Recognition:" }] }],
     { add_generation_prompt: true },
   );
   const inputs = await processor(prompt as string, pixels(canvas, { x: 0, y: 0, w: canvas.width, h: canvas.height }));
+  // The two slow stages before any text appears happen inside generate().
+  const encode = Object.getPrototypeOf(network).encode_image;
+  (network as any).encode_image = async (...args: unknown[]) => {
+    send({ id, type: "status", message: "Step 1 of 3: looking at the image…" });
+    const features = await encode.apply(network, args);
+    send({ id, type: "status", message: "Step 2 of 3: working out the first word…" });
+    return features;
+  };
+  send({ id, type: "info", message: `Input length: ${inputs.input_ids.dims.at(-1)} tokens` });
   let partial = "";
+  let tokens = 0;
+  let firstToken = 0;
   const streamer = new TextStreamer(processor.tokenizer!, {
     skip_prompt: true,
     skip_special_tokens: true,
+    token_callback_function: () => {
+      firstToken ||= performance.now();
+      tokens++;
+      const seconds = (performance.now() - firstToken) / 1000;
+      const rate = tokens > 1 ? ` (${((tokens - 1) / seconds).toFixed(1)} per second)` : "";
+      send({ id, type: "status", message: `Step 3 of 3: writing, ${tokens} tokens${rate}` });
+    },
     callback_function: (chunk: string) => {
       partial += chunk;
       send({ id, type: "partial", text: partial });

@@ -3,3 +3,6 @@ dist/
 public/ort/
 *.log
 .env*
+*.jpg
+*.png
+*.jpeg

@@ -6,6 +6,7 @@ import { cancel, transcribe } from "./ocr/client";
 import { ENGINES, type EngineId } from "./ocr/engines";
 import { SIZES, isGpuFailure } from "./ocr/limits";
 import { loadCurrentId, loadNotes, loadSettings, newNote, saveNotes, saveSettings, type StoredNote } from "./store";
+import { createProgress } from "./ui/progress";
 import { joinWrappedLines, toggleLinePrefix, wrapSelection, type Edit } from "./ui/format";
 import { createPages } from "./ui/pages";
 import { renderMarkdown } from "./ui/preview";
@@ -171,6 +172,8 @@ async function addFiles(files: Iterable<File>) {
     status.textContent = `Could not read ${failed.join(", ")}. Try a JPEG or PNG.`;
     status.classList.add("error");
     bar.hidden = true;
+    $("details").hidden = true;
+    $("timing").textContent = "";
   }
 }
 for (const id of ["camera", "files"]) {
@@ -200,6 +203,15 @@ addEventListener("paste", (event) => {
 });
 
 /* ---------- Transcription ---------- */
+const progress = createProgress({ status, timing: $("timing"), log: $("log") });
+$("copy-log").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("log").textContent ?? "");
+    $("copy-log").textContent = "Copied";
+  } catch {
+    $("copy-log").textContent = "Select the text above to copy it";
+  }
+};
 const mobile = matchMedia("(pointer: coarse)").matches;
 const engineBox = $<HTMLFieldSetElement>("engines");
 for (const engine of Object.values(ENGINES)) {
@@ -254,6 +266,10 @@ $("transcribe").onclick = async () => {
   const partial = $<HTMLPreElement>("partial");
   setRunning(true);
   stopRequested = false;
+  progress.start();
+  progress.note(`Engine: ${ENGINES[engine].label}`);
+  $("details").hidden = false;
+  $("copy-log").textContent = "Copy details";
   $("progress").hidden = false;
   status.classList.remove("error");
   bar.hidden = false;
@@ -274,37 +290,41 @@ $("transcribe").onclick = async () => {
           text = await transcribe(engine, image, (update) => {
             if (update.type === "download") {
               const mb = (n: number) => Math.round(n / 1e6);
-              status.textContent = `${prefix}Loading model: ${mb(update.loaded)} of ${mb(update.total)} MB`;
+              progress.show(`${prefix}Loading model: ${mb(update.loaded)} of ${mb(update.total)} MB`, "download");
               if (update.total) bar.value = update.loaded / update.total;
             } else if (update.type === "status") {
-              status.textContent = prefix + update.message;
+              // A running token count is one stage, not a new log line each time.
+              progress.show(prefix + update.message, prefix + update.message.replace(/, \d+ tokens.*/, ""));
               bar.removeAttribute("value");
-            } else partial.textContent = update.text;
+            } else if (update.type === "info") progress.note(update.message);
+            else partial.textContent = update.text;
           });
           sizeStep = engine === "page" ? step : sizeStep;
           break;
         } catch (error) {
           if (stopRequested || step + 1 >= sizes.length || !isGpuFailure(explain(error))) throw error;
-          status.textContent = `${prefix}The graphics device gave up. Trying again with a smaller image…`;
+          progress.note(explain(error));
+          progress.show(`${prefix}The graphics device gave up. Trying again with a smaller image…`);
         }
       }
       if (text) append(text, target);
       else say("No writing was found on a page. Try cropping closer or better light.", true);
     }
-    status.textContent = "Done. Check the text against your notes.";
+    progress.finish("Done. Check the text against your notes.");
     partial.textContent = "";
     bar.hidden = true;
   } catch (error) {
     const cancelled = error instanceof DOMException && error.name === "AbortError";
     const message = explain(error);
-    if (cancelled) status.textContent = "Cancelled.";
+    if (cancelled) progress.finish("Cancelled.");
     else if (engine === "page" && isGpuFailure(message)) {
       radio("lines").checked = true;
-      status.textContent =
+      progress.note(message);
+      progress.finish(
         "This device's graphics processor could not run the Full page model, most likely for lack of memory. " +
-        "Standard is now selected: press Transcribe to use it.";
-      console.error(message);
-    } else status.textContent = `Transcription failed: ${message}`;
+          "Standard is now selected: press Transcribe to use it.",
+      );
+    } else progress.finish(`Transcription failed: ${message}`);
     status.classList.toggle("error", !cancelled);
     bar.hidden = true;
   } finally {

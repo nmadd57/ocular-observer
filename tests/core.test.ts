@@ -6,7 +6,7 @@ import { sendToOutline } from "../src/export/outline";
 import { cleanLine, cleanPage } from "../src/ocr/cleanup";
 import { SIZES, isGpuFailure, scaleFor } from "../src/ocr/limits";
 import { binarize, estimateSkew, findLines, removeRules, type Bitmask } from "../src/ocr/segment";
-import { joinWrappedLines, toggleLinePrefix, wrapSelection } from "../src/ui/format";
+import { duration, joinWrappedLines, toggleLinePrefix, wrapSelection } from "../src/ui/format";
 
 /** Draws "words" as rows of short vertical strokes, optionally sloped and on ruled paper. */
 function page({ slope = 0, rules = false, shadow = false } = {}) {
@@ -74,6 +74,10 @@ describe("text cleanup", () => {
     expect(cleanLine('"Quoted" word')).toBe('"Quoted" word');
     expect(cleanLine(" . ")).toBe("");
     expect(cleanPage("```markdown\n# A\n```")).toBe("# A");
+  });
+  it("formats elapsed time", () => {
+    expect(duration(9_900)).toBe("9s");
+    expect(duration(65_000)).toBe("1m 05s");
   });
   it("joins wrapped lines but leaves lists alone", () => {
     expect(joinWrappedLines("one two\nthree hyphen-\nated\n\n- a\n- b")).toBe("one two three hyphenated\n\n- a\n- b");

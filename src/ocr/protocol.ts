@@ -9,6 +9,8 @@ export interface TranscribeRequest {
 export type WorkerMessage =
   | { id: number; type: "download"; loaded: number; total: number }
   | { id: number; type: "status"; message: string }
+  /** Technical notes for the details log. */
+  | { id: number; type: "info"; message: string }
   | { id: number; type: "partial"; text: string }
   | { id: number; type: "done"; text: string }
   | { id: number; type: "error"; message: string };

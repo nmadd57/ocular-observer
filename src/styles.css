@@ -85,6 +85,8 @@ fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0; padding
 .engine small { display: block; color: var(--muted); }
 progress { width: 100%; accent-color: var(--accent); }
 pre#partial { white-space: pre-wrap; color: var(--muted); max-height: 12rem; overflow: auto; margin: 0.5rem 0 0; }
+#details { font-size: 0.85rem; }
+#log { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow: auto; }
 .hint { color: var(--muted); font-size: 0.85rem; margin: 0; }
 #status, #result { margin: 0; }
 #result:empty { display: none; }
