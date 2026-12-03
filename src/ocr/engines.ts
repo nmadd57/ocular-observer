@@ -3,9 +3,9 @@ export type EngineId = "lines" | "page";
 export interface Engine {
   id: EngineId;
   label: string;
-  model: string;
-  /** Pinned commit, so the weights cannot change under us. */
-  revision: string;
+  /** Hugging Face repository and pinned commit, for engines loaded by Transformers.js. */
+  model?: string;
+  revision?: string;
   download: string;
   needsWebGPU: boolean;
   description: string;
@@ -15,11 +15,9 @@ export const ENGINES: Record<EngineId, Engine> = {
   lines: {
     id: "lines",
     label: "Standard",
-    model: "Xenova/trocr-base-handwritten",
-    revision: "e301d1c4c4d4ece88f164518eb7aee07062eaca2",
-    download: "about 345 MB",
+    download: "about 81 MB",
     needsWebGPU: false,
-    description: "TrOCR. Any modern browser, English handwriting, reads one line at a time.",
+    description: "PP-OCR. Any modern browser, including phones. Finds each line and reads it.",
   },
   page: {
     id: "page",

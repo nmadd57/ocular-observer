@@ -8,7 +8,8 @@ Please report vulnerabilities privately through
 - Static site with no server and no analytics. Photos stay on the device.
 - A Content Security Policy limits scripts to this origin. The ONNX Runtime is
   served from this origin, not a CDN.
-- Model weights are pinned to a commit on Hugging Face.
+- Model weights are pinned to a commit on Hugging Face, and the Standard engine's
+  files are verified by SHA-256 before use.
 - Markdown preview is sanitised, and remote images are blocked.
 - API tokens are sent only over HTTPS (or to localhost), without cookies or
   redirects.

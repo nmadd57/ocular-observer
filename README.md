@@ -16,20 +16,21 @@ Live at [ocular.observer](https://ocular.observer).
 
 | Engine | Model | Download | Needs |
 | --- | --- | --- | --- |
-| Standard | [TrOCR base handwritten](https://huggingface.co/Xenova/trocr-base-handwritten) (MIT) | about 345 MB | any modern browser |
+| Standard (default) | [PP-OCRv5 mobile detector](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx) and [PP-OCRv6 medium recogniser](https://huggingface.co/PaddlePaddle/PP-OCRv6_medium_rec_onnx) (Apache-2.0) | about 81 MB | any modern browser |
 | Full page | [GLM-OCR](https://huggingface.co/onnx-community/GLM-OCR-ONNX) (MIT) | about 650–750 MB | WebGPU and plenty of memory |
 
-Both run with [Transformers.js](https://github.com/huggingface/transformers.js).
-Weights come from Hugging Face on first use, pinned to a specific commit, and
-are cached by the browser.
+Standard runs on [ONNX Runtime Web](https://onnxruntime.ai), Full page on
+[Transformers.js](https://github.com/huggingface/transformers.js). Weights come
+from Hugging Face on first use, pinned to a specific commit, and are cached by
+the browser; the Standard files are also checked against a SHA-256 hash.
+The recogniser's character list in `public/models/` is taken from its model
+repository (Apache-2.0).
 
-The Full page engine shrinks images to about one megapixel to fit in graphics
-memory, and tries once more at about half that if the device gives up. Crop to
-the writing so the pixels go where they matter.
+Full page shrinks images to about one megapixel to fit in graphics memory, and
+tries once more at about half that if the device gives up. It can be slow.
 
-The Standard engine reads English only. The page is split into lines first, so
-it works best on a flat, evenly lit photo cropped to the writing, with lines
-that do not overlap. Always check the output against the original.
+Handwriting recognition makes mistakes, especially with names and numbers.
+Always check the output against the original.
 
 ## Exporting to self-hosted apps
 

@@ -14,7 +14,8 @@
   "dependencies": {
     "@huggingface/transformers": "4.3.2",
     "dompurify": "3.5.1",
-    "marked": "18.4.0"
+    "marked": "18.4.0",
+    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0"
   },
   "devDependencies": {
     "@webgpu/types": "0.1.74",

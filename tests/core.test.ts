@@ -3,54 +3,69 @@ import { baseUrl } from "../src/export/http";
 import { fileName, toMarkdown } from "../src/export/markdown";
 import { sendToMemos } from "../src/export/memos";
 import { sendToOutline } from "../src/export/outline";
-import { cleanLine, cleanPage } from "../src/ocr/cleanup";
+import { cleanPage } from "../src/ocr/cleanup";
+import { detectorSize, linesFromMap } from "../src/ocr/detect";
+import { assemble } from "../src/ocr/layout";
+import { decode, recogniserWidth } from "../src/ocr/recognize";
 import { SIZES, isGpuFailure, scaleFor } from "../src/ocr/limits";
-import { binarize, estimateSkew, findLines, removeRules, type Bitmask } from "../src/ocr/segment";
 import { duration, joinWrappedLines, toggleLinePrefix, wrapSelection } from "../src/ui/format";
 
-/** Draws "words" as rows of short vertical strokes, optionally sloped and on ruled paper. */
-function page({ slope = 0, rules = false, shadow = false } = {}) {
-  const width = 600;
-  const height = 400;
-  const gray = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) gray[y * width + x] = shadow ? 235 - Math.round((x / width) * 100) : 235;
+/** A detector map with solid bars where text would be. */
+function map(bars: { x: number; y: number; w: number; h: number; slope?: number; p?: number }[]) {
+  const width = 480;
+  const height = 320;
+  const data = new Float32Array(width * height);
+  for (const { x, y, w, h, slope = 0, p = 0.9 } of bars) {
+    for (let dx = 0; dx < w; dx++) {
+      const top = Math.round(y + dx * Math.tan((slope * Math.PI) / 180));
+      for (let dy = 0; dy < h; dy++) data[(top + dy) * width + x + dx] = p;
+    }
   }
-  const set = (x: number, y: number, v: number) => {
-    const row = Math.round(y + x * Math.tan((slope * Math.PI) / 180));
-    if (row >= 0 && row < height) gray[row * width + x] = v;
-  };
-  for (const top of [60, 150, 240]) {
-    for (let x = 60; x < 450; x += 9) for (let y = top; y < top + 28; y++) for (let k = 0; k < 3; k++) set(x + k, y, 30);
-    if (rules) for (let x = 0; x < width; x++) for (let y = top + 36; y < top + 38; y++) set(x, y, 110);
-  }
-  return binarize(gray, width, height);
+  return linesFromMap(data, width, height);
 }
 
-describe("line segmentation", () => {
-  it("finds each line of writing", () => {
-    const lines = findLines(removeRules(page()));
-    expect(lines).toHaveLength(3);
-    expect(lines[0]!.y).toBeLessThanOrEqual(60);
-    expect(lines[0]!.y + lines[0]!.h).toBeGreaterThanOrEqual(88);
-    expect(lines[0]!.w).toBeLessThan(430);
+describe("line detection", () => {
+  it("finds lines in reading order and grows their boxes", () => {
+    const lines = map([{ x: 40, y: 200, w: 200, h: 12 }, { x: 40, y: 60, w: 300, h: 12 }]);
+    expect(lines.map((l) => Math.round(l.cy))).toEqual([66, 206]);
+    expect(lines[0]!.height).toBeGreaterThan(24);
   });
-  it("ignores ruled paper and uneven light", () => {
-    expect(findLines(removeRules(page({ rules: true, shadow: true })))).toHaveLength(3);
+  it("measures slope", () => {
+    const [line] = map([{ x: 40, y: 60, w: 300, h: 14, slope: 5 }]);
+    expect((line!.angle * 180) / Math.PI).toBeCloseTo(5, 0);
   });
-  it("does not let leftover slivers widen a line", () => {
-    const mask = page();
-    for (let x = 560; x < 575; x++) mask.data[75 * mask.width + x] = 1;
-    expect(findLines(removeRules(mask))[0]!.w).toBeLessThan(430);
+  it("joins words on one line but not separate columns", () => {
+    expect(map([{ x: 40, y: 60, w: 80, h: 14 }, { x: 135, y: 60, w: 80, h: 14 }])).toHaveLength(1);
+    expect(map([{ x: 40, y: 60, w: 80, h: 14 }, { x: 300, y: 60, w: 80, h: 14 }])).toHaveLength(2);
   });
-  it("measures the slope of a tilted page", () => {
-    expect(estimateSkew(page({ slope: 3 }))).toBeCloseTo(3, 0);
-    expect(estimateSkew(page())).toBe(0);
+  it("ignores faint and tiny marks", () => {
+    expect(map([{ x: 40, y: 60, w: 200, h: 12, p: 0.4 }, { x: 10, y: 10, w: 3, h: 3 }])).toEqual([]);
   });
-  it("returns nothing for a blank page", () => {
-    const blank: Bitmask = { data: new Uint8Array(10000), width: 100, height: 100 };
-    expect(findLines(blank)).toEqual([]);
-    expect(estimateSkew(blank)).toBe(0);
+  it("sizes the detector input in multiples of 32", () => {
+    expect(detectorSize(1500, 2000)).toEqual({ width: 736, height: 960 });
+  });
+});
+
+describe("line recognition", () => {
+  it("collapses repeats, drops blanks and adds spaces", () => {
+    const characters = ["a", "b"];
+    const steps = [1, 1, 0, 1, 3, 2];
+    const probabilities = new Float32Array(steps.length * 4);
+    steps.forEach((c, i) => (probabilities[i * 4 + c] = 0.8));
+    const { text, score } = decode(probabilities, steps.length, 4, characters);
+    expect(text).toBe("aa b");
+    expect(score).toBeCloseTo(0.8);
+    expect(recogniserWidth(480, 96)).toBe(240);
+  });
+  it("rebuilds rows and paragraphs", () => {
+    const at = (cx: number, cy: number) => ({ cx, cy, width: 80, height: 20, angle: 0 });
+    const text = assemble([
+      { line: at(50, 20), text: "one" },
+      { line: at(250, 22), text: "two" },
+      { line: at(50, 45), text: "three" },
+      { line: at(50, 120), text: "four" },
+    ]);
+    expect(text).toBe("one two\nthree\n\nfour");
   });
 });
 
@@ -69,10 +84,7 @@ describe("model limits", () => {
 });
 
 describe("text cleanup", () => {
-  it("removes stray leading marks but keeps real text", () => {
-    expect(cleanLine('" Call the vendor')).toBe("Call the vendor");
-    expect(cleanLine('"Quoted" word')).toBe('"Quoted" word');
-    expect(cleanLine(" . ")).toBe("");
+  it("removes code fences around a page", () => {
     expect(cleanPage("```markdown\n# A\n```")).toBe("# A");
   });
   it("formats elapsed time", () => {

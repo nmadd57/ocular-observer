@@ -4,14 +4,12 @@ import {
   RawImage,
   TextStreamer,
   env,
-  pipeline,
-  type ImageToTextPipeline,
   type ProgressInfo,
 } from "@huggingface/transformers";
-import { cleanLine, cleanPage } from "./cleanup";
+import { cleanPage } from "./cleanup";
 import { ENGINES } from "./engines";
 import type { TranscribeRequest, WorkerMessage } from "./protocol";
-import { binarize, estimateSkew, findLines, flatten, removeRules, toGray, type Box } from "./segment";
+import { readLines, type Report } from "./lines";
 
 const oldSafari = /^((?!chrome|android).)*version\/(1\d|2[0-5])\b.*safari/i.test(navigator.userAgent);
 const variant = oldSafari && !("gpu" in navigator) ? "" : ".asyncify";
@@ -31,13 +29,7 @@ const onProgress = (info: ProgressInfo) => {
   if (info.status === "progress_total") send({ id: current, type: "download", loaded: info.loaded, total: info.total });
 };
 
-let lineReader: Promise<ImageToTextPipeline> | undefined;
 let pageReader: ReturnType<typeof loadPageReader> | undefined;
-
-function loadLineReader() {
-  const { model, revision } = ENGINES.lines;
-  return pipeline("image-to-text", model, { revision, dtype: "q8", device: "wasm", progress_callback: onProgress });
-}
 
 async function loadPageReader() {
   const adapter = await navigator.gpu?.requestAdapter();
@@ -47,7 +39,8 @@ async function loadPageReader() {
   const gpu = [vendor, architecture, description].filter(Boolean).join(" ") || "not disclosed";
   const buffer = Math.round(adapter.limits.maxBufferSize / 2 ** 20);
   send({ id: current, type: "info", message: `GPU: ${gpu}; largest buffer ${buffer} MB; weights ${dtype}` });
-  const { model, revision } = ENGINES.page;
+  const model = ENGINES.page.model!;
+  const revision = ENGINES.page.revision!;
   const processor = await AutoProcessor.from_pretrained(model, { revision });
   const network = await AutoModelForImageTextToText.from_pretrained(model, {
     revision,
@@ -60,59 +53,23 @@ async function loadPageReader() {
   return { processor, network };
 }
 
-function draw(image: ImageBitmap, degrees = 0): OffscreenCanvas {
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+/** The image on white paper, as the plain RGB the model wants. */
+function pixels(image: ImageBitmap): RawImage {
+  const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d", { willReadFrequently: true })!;
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, image.width, image.height);
-  ctx.translate(image.width / 2, image.height / 2);
-  ctx.rotate((degrees * Math.PI) / 180);
-  ctx.drawImage(image, -image.width / 2, -image.height / 2);
-  return canvas;
+  ctx.drawImage(image, 0, 0);
+  const { data } = ctx.getImageData(0, 0, image.width, image.height);
+  return new RawImage(data, image.width, image.height, 4).rgb();
 }
 
-function pixels(canvas: OffscreenCanvas, box: Box): RawImage {
-  const { data } = canvas.getContext("2d")!.getImageData(box.x, box.y, box.w, box.h);
-  return new RawImage(data, box.w, box.h, 4).rgb();
-}
-
-function grayOf(canvas: OffscreenCanvas): Uint8Array {
-  const { width, height } = canvas;
-  return toGray(canvas.getContext("2d")!.getImageData(0, 0, width, height).data, width, height);
-}
-
-const maskOf = (canvas: OffscreenCanvas) => binarize(grayOf(canvas), canvas.width, canvas.height);
-
-async function readLines(id: number, image: ImageBitmap): Promise<string> {
-  send({ id, type: "status", message: "Loading model…" });
-  lineReader ??= loadLineReader().catch((error) => {
-    lineReader = undefined;
-    throw error;
-  });
-  const reader = await lineReader;
-
-  send({ id, type: "status", message: "Finding lines…" });
-  let page = draw(image);
-  const skew = estimateSkew(maskOf(page));
-  if (Math.abs(skew) >= 0.25) page = draw(image, -skew);
-  const gray = grayOf(page);
-  const found = findLines(removeRules(binarize(gray, page.width, page.height)));
-  const clean = new RawImage(flatten(gray, page.width, page.height), page.width, page.height, 1).rgb();
-  const boxes = found.length ? found : [{ x: 0, y: 0, w: page.width, h: page.height }];
-
-  const lines: string[] = [];
-  for (const [index, box] of boxes.entries()) {
-    send({ id, type: "status", message: `Reading line ${index + 1} of ${boxes.length}…` });
-    const line = await clean.clone().crop([box.x, box.y, box.x + box.w - 1, box.y + box.h - 1]);
-    const output = await reader(line, { max_new_tokens: 96 });
-    const text = cleanLine((output as { generated_text: string }[])[0]?.generated_text ?? "");
-    // A gap much taller than the line itself starts a new paragraph.
-    const previous = boxes[index - 1];
-    if (previous && box.y - (previous.y + previous.h) > box.h * 0.9) lines.push("");
-    if (text) lines.push(text);
-    send({ id, type: "partial", text: lines.join("\n") });
-  }
-  return lines.join("\n").trim();
+function reportFor(id: number): Report {
+  return {
+    download: (loaded, total) => send({ id, type: "download", loaded, total }),
+    status: (message) => send({ id, type: "status", message }),
+    info: (message) => send({ id, type: "info", message }),
+    partial: (text) => send({ id, type: "partial", text }),
+  };
 }
 
 async function readPage(id: number, image: ImageBitmap): Promise<string> {
@@ -125,12 +82,11 @@ async function readPage(id: number, image: ImageBitmap): Promise<string> {
 
   send({ id, type: "status", message: "Preparing the image…" });
   send({ id, type: "info", message: `Image sent to the model: ${image.width} × ${image.height}` });
-  const canvas = draw(image);
   const prompt = processor.apply_chat_template(
     [{ role: "user", content: [{ type: "image" }, { type: "text", text: "Text Recognition:" }] }],
     { add_generation_prompt: true },
   );
-  const inputs = await processor(prompt as string, pixels(canvas, { x: 0, y: 0, w: canvas.width, h: canvas.height }));
+  const inputs = await processor(prompt as string, pixels(image));
   // The two slow stages before any text appears happen inside generate().
   const encode = Object.getPrototypeOf(network).encode_image;
   (network as any).encode_image = async (...args: unknown[]) => {
@@ -167,7 +123,7 @@ self.onmessage = async ({ data }: MessageEvent<TranscribeRequest>) => {
   const { id, engine, image } = data;
   current = id;
   try {
-    const text = await (engine === "page" ? readPage(id, image) : readLines(id, image));
+    const text = await (engine === "page" ? readPage(id, image) : readLines(image, reportFor(id)));
     send({ id, type: "done", text });
   } catch (error) {
     send({ id, type: "error", message: error instanceof Error ? error.message : String(error) });

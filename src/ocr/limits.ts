@@ -8,8 +8,7 @@ export interface Size {
  * roughly with the square of the pixel count, so its limit is on area.
  */
 export const SIZES = {
-  // Line detection leaves slivers of ruled paper behind on larger images.
-  lines: [{ maxSide: 1600, maxPixels: Infinity }],
+  lines: [{ maxSide: 2000, maxPixels: Infinity }],
   page: [
     { maxSide: 1600, maxPixels: 1_000_000 },
     { maxSide: 1200, maxPixels: 550_000 },

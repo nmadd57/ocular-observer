@@ -212,7 +212,6 @@ $("copy-log").onclick = async () => {
     $("copy-log").textContent = "Select the text above to copy it";
   }
 };
-const mobile = matchMedia("(pointer: coarse)").matches;
 const engineBox = $<HTMLFieldSetElement>("engines");
 for (const engine of Object.values(ENGINES)) {
   const label = Object.assign(document.createElement("label"), { className: "engine" });
@@ -232,7 +231,7 @@ async function chooseEngine() {
     radio("page").disabled = true;
     radio("page").parentElement!.querySelector("small")!.textContent += " Not available: this browser has no WebGPU.";
   }
-  const preferred: EngineId = settings.engine === "page" || settings.engine === "lines" ? settings.engine : mobile ? "lines" : "page";
+  const preferred: EngineId = settings.engine === "page" ? "page" : "lines";
   radio(gpu ? preferred : "lines").checked = true;
 }
 void chooseEngine();
