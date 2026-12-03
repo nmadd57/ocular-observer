@@ -4,6 +4,7 @@ import { fileName, toMarkdown } from "../src/export/markdown";
 import { sendToMemos } from "../src/export/memos";
 import { sendToOutline } from "../src/export/outline";
 import { cleanLine, cleanPage } from "../src/ocr/cleanup";
+import { SIZES, isGpuFailure, scaleFor } from "../src/ocr/limits";
 import { binarize, estimateSkew, findLines, removeRules, type Bitmask } from "../src/ocr/segment";
 import { joinWrappedLines, toggleLinePrefix, wrapSelection } from "../src/ui/format";
 
@@ -50,6 +51,20 @@ describe("line segmentation", () => {
     const blank: Bitmask = { data: new Uint8Array(10000), width: 100, height: 100 };
     expect(findLines(blank)).toEqual([]);
     expect(estimateSkew(blank)).toBe(0);
+  });
+});
+
+describe("model limits", () => {
+  it("caps the area of images for the Full page model", () => {
+    for (const size of SIZES.page) {
+      const scale = scaleFor(3000, 2250, size);
+      expect(3000 * scale * 2250 * scale).toBeLessThanOrEqual(size.maxPixels * 1.001);
+    }
+    expect(scaleFor(400, 300, SIZES.page[0]!)).toBe(1);
+  });
+  it("tells a lost graphics device from other failures", () => {
+    expect(isGpuFailure("failed to call OrtRun(). ... [Device] is lost.")).toBe(true);
+    expect(isGpuFailure("Failed to fetch")).toBe(false);
   });
 });
 

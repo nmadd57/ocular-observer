@@ -4,6 +4,7 @@ import { sendToMemos, type Visibility } from "./export/memos";
 import { fileName, toMarkdown } from "./export/markdown";
 import { cancel, transcribe } from "./ocr/client";
 import { ENGINES, type EngineId } from "./ocr/engines";
+import { SIZES, isGpuFailure } from "./ocr/limits";
 import { loadCurrentId, loadNotes, loadSettings, newNote, saveNotes, saveSettings, type StoredNote } from "./store";
 import { joinWrappedLines, toggleLinePrefix, wrapSelection, type Edit } from "./ui/format";
 import { createPages } from "./ui/pages";
@@ -33,6 +34,8 @@ if (!notes.includes(note)) notes.unshift(note);
 let pageCount = 0;
 let running = false;
 let stopRequested = false;
+// Once the graphics device has failed at one size, do not try that size again.
+let sizeStep = 0;
 
 function say(message: string, error = false, link?: string) {
   result.textContent = message;
@@ -257,23 +260,34 @@ $("transcribe").onclick = async () => {
   // Ask the browser not to evict the model when space runs short.
   void navigator.storage?.persist?.();
   try {
-    const snapshots = pages.snapshots(engine === "page" ? 1600 : 2000);
+    const snapshots = pages.snapshots();
     for (const [index, snapshot] of snapshots.entries()) {
       const prefix = snapshots.length > 1 ? `Page ${index + 1} of ${snapshots.length}: ` : "";
-      partial.textContent = "";
-      bar.removeAttribute("value");
-      const image = await snapshot;
-      if (stopRequested) throw new DOMException("Cancelled", "AbortError");
-      const text = await transcribe(engine, image, (update) => {
-        if (update.type === "download") {
-          const mb = (n: number) => Math.round(n / 1e6);
-          status.textContent = `${prefix}Loading model: ${mb(update.loaded)} of ${mb(update.total)} MB`;
-          if (update.total) bar.value = update.loaded / update.total;
-        } else if (update.type === "status") {
-          status.textContent = prefix + update.message;
-          bar.removeAttribute("value");
-        } else partial.textContent = update.text;
-      });
+      const sizes = SIZES[engine];
+      let text: string;
+      for (let step = Math.min(sizeStep, sizes.length - 1); ; step++) {
+        partial.textContent = "";
+        bar.removeAttribute("value");
+        const image = await snapshot(sizes[step]!);
+        if (stopRequested) throw new DOMException("Cancelled", "AbortError");
+        try {
+          text = await transcribe(engine, image, (update) => {
+            if (update.type === "download") {
+              const mb = (n: number) => Math.round(n / 1e6);
+              status.textContent = `${prefix}Loading model: ${mb(update.loaded)} of ${mb(update.total)} MB`;
+              if (update.total) bar.value = update.loaded / update.total;
+            } else if (update.type === "status") {
+              status.textContent = prefix + update.message;
+              bar.removeAttribute("value");
+            } else partial.textContent = update.text;
+          });
+          sizeStep = engine === "page" ? step : sizeStep;
+          break;
+        } catch (error) {
+          if (stopRequested || step + 1 >= sizes.length || !isGpuFailure(explain(error))) throw error;
+          status.textContent = `${prefix}The graphics device gave up. Trying again with a smaller image…`;
+        }
+      }
       if (text) append(text, target);
       else say("No writing was found on a page. Try cropping closer or better light.", true);
     }
@@ -282,7 +296,15 @@ $("transcribe").onclick = async () => {
     bar.hidden = true;
   } catch (error) {
     const cancelled = error instanceof DOMException && error.name === "AbortError";
-    status.textContent = cancelled ? "Cancelled." : `Transcription failed: ${explain(error)}`;
+    const message = explain(error);
+    if (cancelled) status.textContent = "Cancelled.";
+    else if (engine === "page" && isGpuFailure(message)) {
+      radio("lines").checked = true;
+      status.textContent =
+        "This device's graphics processor could not run the Full page model, most likely for lack of memory. " +
+        "Standard is now selected: press Transcribe to use it.";
+      console.error(message);
+    } else status.textContent = `Transcription failed: ${message}`;
     status.classList.toggle("error", !cancelled);
     bar.hidden = true;
   } finally {

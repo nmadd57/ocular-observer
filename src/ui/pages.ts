@@ -1,4 +1,6 @@
 /** The photographs waiting to be transcribed, with rotate and crop. */
+import { scaleFor, type Size } from "../ocr/limits";
+
 const MAX_SIDE = 2000;
 
 interface Page {
@@ -175,10 +177,10 @@ export function createPages(
       refresh();
       return failed;
     },
-    /** Snapshots scaled for the model. */
-    snapshots(maxSide: number): Promise<ImageBitmap>[] {
-      return pages.map(({ current }) => {
-        const scale = Math.min(1, maxSide / Math.max(current.width, current.height));
+    /** One function per page, giving a copy scaled for the model. Can be called again for a smaller one. */
+    snapshots(): ((size: Size) => Promise<ImageBitmap>)[] {
+      return pages.map(({ current }) => (size: Size) => {
+        const scale = scaleFor(current.width, current.height, size);
         return createImageBitmap(current, {
           resizeWidth: Math.max(1, Math.round(current.width * scale)),
           resizeHeight: Math.max(1, Math.round(current.height * scale)),
