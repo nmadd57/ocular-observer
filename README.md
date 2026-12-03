@@ -27,7 +27,9 @@ The recogniser's character list in `public/models/` is taken from its model
 repository (Apache-2.0).
 
 Full page shrinks images to about one megapixel to fit in graphics memory, and
-tries once more at about half that if the device gives up. It can be slow.
+tries once more at about half that if the device gives up. It can be slow, and
+some integrated graphics cannot finish it: on a Framework Laptop 12 (i5-1334U,
+Chrome on Linux) the GPU device was lost at both sizes.
 
 Handwriting recognition makes mistakes, especially with names and numbers.
 Always check the output against the original.

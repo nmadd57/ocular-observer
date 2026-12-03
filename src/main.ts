@@ -320,7 +320,7 @@ $("transcribe").onclick = async () => {
       radio("lines").checked = true;
       progress.note(message);
       progress.finish(
-        "This device's graphics processor could not run the Full page model, most likely for lack of memory. " +
+        "This device's graphics processor stopped partway through the Full page model. " +
           "Standard is now selected: press Transcribe to use it.",
       );
     } else progress.finish(`Transcription failed: ${message}`);
