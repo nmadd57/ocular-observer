@@ -1,10 +1,11 @@
 import "./styles.css";
+import { isolate } from "./isolate";
 import { listCollections, sendToOutline } from "./export/outline";
 import { sendToMemos, type Visibility } from "./export/memos";
 import { fileName, toMarkdown } from "./export/markdown";
 import { cancel, transcribe } from "./ocr/client";
-import { ENGINES, type EngineId } from "./ocr/engines";
-import { SIZES, isGpuFailure } from "./ocr/limits";
+import { ENGINES, type EngineId, type Placement } from "./ocr/engines";
+import { SIZES, isGpuFailure, placements, type Choice } from "./ocr/limits";
 import { loadCurrentId, loadNotes, loadSettings, newNote, saveNotes, saveSettings, type StoredNote } from "./store";
 import { createProgress } from "./ui/progress";
 import { joinWrappedLines, toggleLinePrefix, wrapSelection, type Edit } from "./ui/format";
@@ -35,8 +36,7 @@ if (!notes.includes(note)) notes.unshift(note);
 let pageCount = 0;
 let running = false;
 let stopRequested = false;
-// Once the graphics device has failed at one size, do not try that size again.
-let sizeStep = 0;
+let hasGpu = false;
 
 function say(message: string, error = false, link?: string) {
   result.textContent = message;
@@ -225,18 +225,28 @@ for (const engine of Object.values(ENGINES)) {
 }
 const radio = (id: EngineId) => engineBox.querySelector<HTMLInputElement>(`input[value="${id}"]`)!;
 
+const placement = $<HTMLSelectElement>("placement");
+placement.value = settings.pageDevice;
+const selectedEngine = () => (engineBox.querySelector<HTMLInputElement>("input:checked")?.value ?? "lines") as EngineId;
+const showPlacement = () => ($("placement-row").hidden = selectedEngine() !== "page");
+
 async function chooseEngine() {
-  const gpu = Boolean(await navigator.gpu?.requestAdapter().catch(() => null));
-  if (!gpu) {
-    radio("page").disabled = true;
-    radio("page").parentElement!.querySelector("small")!.textContent += " Not available: this browser has no WebGPU.";
-  }
-  const preferred: EngineId = settings.engine === "page" ? "page" : "lines";
-  radio(gpu ? preferred : "lines").checked = true;
+  radio(settings.engine === "page" ? "page" : "lines").checked = true;
+  showPlacement();
+  hasGpu = Boolean(await navigator.gpu?.requestAdapter().catch(() => null));
+  if (!hasGpu) for (const option of placement.options) option.disabled = option.value === "gpu" || option.value === "mixed";
+  if (placement.selectedOptions[0]?.disabled) placement.value = "auto";
 }
 void chooseEngine();
 engineBox.onchange = () => {
-  settings.engine = engineBox.querySelector<HTMLInputElement>("input:checked")!.value;
+  settings.engine = selectedEngine();
+  saveSettings(settings);
+  showPlacement();
+};
+placement.onchange = () => {
+  settings.pageDevice = placement.value;
+  // Choosing again is how to give the GPU another chance.
+  settings.gpuFailed = false;
   saveSettings(settings);
 };
 
@@ -244,6 +254,7 @@ function setRunning(value: boolean) {
   running = value;
   pages.lock(value);
   engineBox.disabled = value;
+  placement.disabled = value;
   $("transcribe").disabled = value || pageCount === 0;
   $("cancel").hidden = !value;
 }
@@ -260,7 +271,7 @@ function append(text: string, target: StoredNote) {
 }
 
 $("transcribe").onclick = async () => {
-  const engine = (engineBox.querySelector<HTMLInputElement>("input:checked")?.value ?? "lines") as EngineId;
+  const engine = selectedEngine();
   const target = note;
   const partial = $<HTMLPreElement>("partial");
   setRunning(true);
@@ -278,15 +289,15 @@ $("transcribe").onclick = async () => {
     const snapshots = pages.snapshots();
     for (const [index, snapshot] of snapshots.entries()) {
       const prefix = snapshots.length > 1 ? `Page ${index + 1} of ${snapshots.length}: ` : "";
-      const sizes = SIZES[engine];
+      const tries: Placement[] = engine === "page" ? placements(placement.value as Choice, hasGpu, settings.gpuFailed) : ["cpu"];
       let text: string;
-      for (let step = Math.min(sizeStep, sizes.length - 1); ; step++) {
+      for (let attempt = 0; ; attempt++) {
         partial.textContent = "";
         bar.removeAttribute("value");
-        const image = await snapshot(sizes[step]!);
+        const image = await snapshot(SIZES[engine === "page" && tries[attempt] === "cpu" ? "pageOnProcessor" : engine]);
         if (stopRequested) throw new DOMException("Cancelled", "AbortError");
         try {
-          text = await transcribe(engine, image, (update) => {
+          text = await transcribe(engine, tries[attempt]!, image, (update) => {
             if (update.type === "download") {
               const mb = (n: number) => Math.round(n / 1e6);
               progress.show(`${prefix}Loading model: ${mb(update.loaded)} of ${mb(update.total)} MB`, "download");
@@ -298,12 +309,16 @@ $("transcribe").onclick = async () => {
             } else if (update.type === "info") progress.note(update.message);
             else partial.textContent = update.text;
           });
-          sizeStep = engine === "page" ? step : sizeStep;
           break;
         } catch (error) {
-          if (stopRequested || step + 1 >= sizes.length || !isGpuFailure(explain(error))) throw error;
+          if (stopRequested || engine !== "page" || !isGpuFailure(explain(error))) throw error;
+          if (tries[attempt] !== "cpu") {
+            settings.gpuFailed = true;
+            saveSettings(settings);
+          }
+          if (attempt + 1 >= tries.length) throw error;
           progress.note(explain(error));
-          progress.show(`${prefix}The graphics device gave up. Trying again with a smaller image…`);
+          progress.show(`${prefix}The graphics device failed. Continuing on the processor, which takes longer…`);
         }
       }
       if (text) append(text, target);
@@ -317,12 +332,8 @@ $("transcribe").onclick = async () => {
     const message = explain(error);
     if (cancelled) progress.finish("Cancelled.");
     else if (engine === "page" && isGpuFailure(message)) {
-      radio("lines").checked = true;
       progress.note(message);
-      progress.finish(
-        "This device's graphics processor stopped partway through the Full page model. " +
-          "Standard is now selected: press Transcribe to use it.",
-      );
+      progress.finish("The Full page model failed on this device. Try another \u201cRun Full page on\u201d setting, or use Standard.");
     } else progress.finish(`Transcription failed: ${message}`);
     status.classList.toggle("error", !cancelled);
     bar.hidden = true;
@@ -450,3 +461,5 @@ dialog.onclose = () => {
 };
 
 showNote();
+
+void isolate();

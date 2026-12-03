@@ -21,7 +21,8 @@ Please report vulnerabilities privately through
 - Notes are stored unencrypted in browser storage.
 - `connect-src` allows any HTTPS host, because export targets are user-defined.
 - GitHub Pages cannot set response headers, so framing is refused by script
-  rather than by `frame-ancestors`.
+  rather than by `frame-ancestors`. A service worker adds the cross-origin
+  isolation headers to same-origin responses only; it stores nothing.
 
 ## Automation
 

@@ -1,4 +1,4 @@
-import type { EngineId } from "./engines";
+import type { EngineId, Placement } from "./engines";
 import type { TranscribeRequest, WorkerMessage } from "./protocol";
 
 export type Progress = Exclude<WorkerMessage, { type: "done" | "error" }>;
@@ -6,13 +6,23 @@ export type Progress = Exclude<WorkerMessage, { type: "done" | "error" }>;
 let worker: Worker | undefined;
 let nextId = 1;
 let abort: (() => void) | undefined;
+let loadedAs: string | undefined;
 
 function stop() {
   worker?.terminate();
   worker = undefined;
 }
 
-export function transcribe(engine: EngineId, image: ImageBitmap, onProgress: (p: Progress) => void): Promise<string> {
+export function transcribe(
+  engine: EngineId,
+  placement: Placement,
+  image: ImageBitmap,
+  onProgress: (p: Progress) => void,
+): Promise<string> {
+  // The runtime fixes its thread count when it starts, and a new worker also frees the old model.
+  const key = engine === "page" ? `page ${placement}` : engine;
+  if (loadedAs !== key) stop();
+  loadedAs = key;
   worker ??= new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   const active = worker;
   const id = nextId++;
@@ -34,7 +44,7 @@ export function transcribe(engine: EngineId, image: ImageBitmap, onProgress: (p:
       stop();
       reject(new Error(event.message || "The OCR worker crashed, possibly out of memory."));
     };
-    const request: TranscribeRequest = { id, engine, image };
+    const request: TranscribeRequest = { id, engine, placement, image };
     active.postMessage(request, [image]);
   });
 }

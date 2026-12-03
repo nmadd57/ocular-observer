@@ -7,6 +7,8 @@ export interface StoredNote {
 
 export interface Settings {
   engine: string;
+  pageDevice: string;
+  gpuFailed: boolean;
   memosUrl: string;
   memosToken: string;
   memosVisibility: string;
@@ -47,6 +49,8 @@ export const loadCurrentId = () => read(localStorage, CURRENT, "");
 export function loadSettings(): Settings {
   const defaults: Settings = {
     engine: "",
+    pageDevice: "auto",
+    gpuFailed: false,
     memosUrl: "",
     memosToken: "",
     memosVisibility: "PRIVATE",

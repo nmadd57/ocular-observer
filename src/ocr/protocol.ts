@@ -1,8 +1,9 @@
-import type { EngineId } from "./engines";
+import type { EngineId, Placement } from "./engines";
 
 export interface TranscribeRequest {
   id: number;
   engine: EngineId;
+  placement: Placement;
   image: ImageBitmap;
 }
 

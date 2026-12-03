@@ -7,7 +7,7 @@ import { cleanPage } from "../src/ocr/cleanup";
 import { detectorSize, linesFromMap } from "../src/ocr/detect";
 import { assemble } from "../src/ocr/layout";
 import { decode, recogniserWidth } from "../src/ocr/recognize";
-import { SIZES, isGpuFailure, scaleFor } from "../src/ocr/limits";
+import { SIZES, isGpuFailure, placements, scaleFor } from "../src/ocr/limits";
 import { duration, joinWrappedLines, toggleLinePrefix, wrapSelection } from "../src/ui/format";
 
 /** A detector map with solid bars where text would be. */
@@ -71,11 +71,15 @@ describe("line recognition", () => {
 
 describe("model limits", () => {
   it("caps the area of images for the Full page model", () => {
-    for (const size of SIZES.page) {
-      const scale = scaleFor(3000, 2250, size);
-      expect(3000 * scale * 2250 * scale).toBeLessThanOrEqual(size.maxPixels * 1.001);
-    }
-    expect(scaleFor(400, 300, SIZES.page[0]!)).toBe(1);
+    const scale = scaleFor(3000, 2250, SIZES.page);
+    expect(3000 * scale * 2250 * scale).toBeLessThanOrEqual(SIZES.page.maxPixels * 1.001);
+    expect(scaleFor(400, 300, SIZES.page)).toBe(1);
+  });
+  it("does not go back to a GPU that failed, unless asked", () => {
+    expect(placements("auto", true, false)).toEqual(["gpu", "cpu"]);
+    expect(placements("auto", true, true)).toEqual(["cpu"]);
+    expect(placements("auto", false, false)).toEqual(["cpu"]);
+    expect(placements("mixed", true, true)).toEqual(["mixed"]);
   });
   it("tells a lost graphics device from other failures", () => {
     expect(isGpuFailure("failed to call OrtRun(). ... [Device] is lost.")).toBe(true);

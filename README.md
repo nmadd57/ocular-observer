@@ -26,10 +26,22 @@ the browser; the Standard files are also checked against a SHA-256 hash.
 The recogniser's character list in `public/models/` is taken from its model
 repository (Apache-2.0).
 
-Full page shrinks images to about one megapixel to fit in graphics memory, and
-tries once more at about half that if the device gives up. It can be slow, and
-some integrated graphics cannot finish it: on a Framework Laptop 12 (i5-1334U,
-Chrome on Linux) the GPU device was lost at both sizes.
+### Where Full page runs
+
+| Setting | Notes |
+| --- | --- |
+| Automatic | GPU if there is one. If it fails, carries on with the processor and does not try the GPU again until you change the setting |
+| Processor only | No GPU needed. About 3 minutes a page on an Intel i5-1334U |
+| Graphics (GPU) | Fastest where it works |
+| GPU for the image, processor for the text | For graphics that fail partway through |
+
+Images are shrunk to about one megapixel (0.6 on the processor) to fit in
+memory. On a Framework Laptop 12 (i5-1334U, Brave on Linux) running everything
+on the GPU hangs it, and the kernel resets the graphics.
+
+Using several processor cores needs cross-origin isolation, which GitHub Pages
+cannot enable with headers, so a small service worker (`public/isolate.js`) adds
+them. The page reloads once on the first visit.
 
 Handwriting recognition makes mistakes, especially with names and numbers.
 Always check the output against the original.

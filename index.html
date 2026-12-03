@@ -42,6 +42,14 @@
 
         <h2>2. Transcribe</h2>
         <fieldset id="engines"><legend class="sr">Model</legend></fieldset>
+        <label id="placement-row" class="row hint" hidden>Run Full page on
+          <select id="placement">
+            <option value="auto">Automatic</option>
+            <option value="cpu">Processor only (slowest, most reliable)</option>
+            <option value="gpu">Graphics (GPU)</option>
+            <option value="mixed">GPU for the image, processor for the text</option>
+          </select>
+        </label>
         <div class="row">
           <button id="transcribe" type="button" class="primary" disabled>Transcribe</button>
           <button id="cancel" type="button" hidden>Cancel</button>

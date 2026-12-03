@@ -4,10 +4,11 @@ import {
   RawImage,
   TextStreamer,
   env,
+  type PretrainedModelOptions,
   type ProgressInfo,
 } from "@huggingface/transformers";
 import { cleanPage } from "./cleanup";
-import { ENGINES } from "./engines";
+import { ENGINES, type EngineId, type Placement } from "./engines";
 import type { TranscribeRequest, WorkerMessage } from "./protocol";
 import { readLines, type Report } from "./lines";
 
@@ -20,6 +21,16 @@ env.backends.onnx.wasm!.wasmPaths = {
 };
 env.useWasmCache = false;
 env.allowLocalModels = false;
+let threads = 1;
+/**
+ * Several cores need cross-origin isolation (see isolate.ts). The large model
+ * gains from many; the small ones get slower beyond two on mixed fast and slow cores.
+ */
+function useThreads(engine: EngineId) {
+  const most = engine === "page" ? 8 : 2;
+  threads = self.crossOriginIsolated ? Math.max(1, Math.min(most, navigator.hardwareConcurrency - 2)) : 1;
+  env.backends.onnx.wasm!.numThreads = threads;
+}
 
 type Send = (message: WorkerMessage) => void;
 const send: Send = (message) => self.postMessage(message);
@@ -31,21 +42,36 @@ const onProgress = (info: ProgressInfo) => {
 
 let pageReader: ReturnType<typeof loadPageReader> | undefined;
 
-async function loadPageReader() {
+async function graphics() {
   const adapter = await navigator.gpu?.requestAdapter();
-  if (!adapter) throw new Error("This browser has no usable WebGPU adapter. Use the Standard engine instead.");
-  const dtype = adapter.features.has("shader-f16") ? "q4f16" : "q4";
+  if (!adapter) throw new Error("This browser has no usable WebGPU adapter. Run Full page on the processor instead.");
+  const dtype = adapter.features.has("shader-f16") ? ("q4f16" as const) : ("q4" as const);
   const { vendor, architecture, description } = adapter.info ?? {};
   const gpu = [vendor, architecture, description].filter(Boolean).join(" ") || "not disclosed";
   const buffer = Math.round(adapter.limits.maxBufferSize / 2 ** 20);
-  send({ id: current, type: "info", message: `GPU: ${gpu}; largest buffer ${buffer} MB; weights ${dtype}` });
+  send({ id: current, type: "info", message: `GPU: ${gpu}; largest buffer ${buffer} MB; GPU weights ${dtype}` });
+  return dtype;
+}
+
+async function loadPageReader(placement: Placement) {
+  send({ id: current, type: "info", message: `Running on: ${placement}; processor threads: ${threads}` });
+  const dtype = placement === "cpu" ? ("q4" as const) : await graphics();
+  // The processor runtime cannot run the quantised word embeddings, so it gets the full-precision build.
+  const onProcessor = { vision_encoder: "q4", embed_tokens: "fp32", decoder_model_merged: "q4" } as const;
+  const options: Record<Placement, Pick<PretrainedModelOptions, "dtype" | "device">> = {
+    gpu: { dtype, device: "webgpu" as const },
+    mixed: {
+      dtype: { ...onProcessor, vision_encoder: dtype },
+      device: { vision_encoder: "webgpu", embed_tokens: "wasm", decoder_model_merged: "wasm" } as const,
+    },
+    cpu: { dtype: onProcessor, device: "wasm" },
+  };
   const model = ENGINES.page.model!;
   const revision = ENGINES.page.revision!;
   const processor = await AutoProcessor.from_pretrained(model, { revision });
   const network = await AutoModelForImageTextToText.from_pretrained(model, {
     revision,
-    dtype,
-    device: "webgpu",
+    ...options[placement],
     // The repository's config does not list the external weight files of the q4 builds.
     use_external_data_format: true,
     progress_callback: onProgress,
@@ -72,9 +98,9 @@ function reportFor(id: number): Report {
   };
 }
 
-async function readPage(id: number, image: ImageBitmap): Promise<string> {
+async function readPage(id: number, image: ImageBitmap, placement: Placement): Promise<string> {
   send({ id, type: "status", message: "Loading model…" });
-  pageReader ??= loadPageReader().catch((error) => {
+  pageReader ??= loadPageReader(placement).catch((error) => {
     pageReader = undefined;
     throw error;
   });
@@ -120,10 +146,11 @@ async function readPage(id: number, image: ImageBitmap): Promise<string> {
 }
 
 self.onmessage = async ({ data }: MessageEvent<TranscribeRequest>) => {
-  const { id, engine, image } = data;
+  const { id, engine, placement, image } = data;
   current = id;
+  useThreads(engine);
   try {
-    const text = await (engine === "page" ? readPage(id, image) : readLines(image, reportFor(id)));
+    const text = await (engine === "page" ? readPage(id, image, placement) : readLines(image, reportFor(id)));
     send({ id, type: "done", text });
   } catch (error) {
     send({ id, type: "error", message: error instanceof Error ? error.message : String(error) });
