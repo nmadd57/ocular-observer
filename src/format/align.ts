@@ -44,7 +44,7 @@ function matches(a: string, b: string): Int32Array {
  * line found it, and restores list markers it left out. If the two readings
  * have too little in common, the model's own lines are returned unplaced.
  */
-export function align(text: string, anchors: Anchor[]): Piece[] {
+export function align(text: string, anchors: Anchor[], restoreMarkers = true): Piece[] {
   const own = () => text.split("\n").map((l) => ({ text: l.trim() }));
   if (/^\s*(\||```)/m.test(text)) return own();
 
@@ -92,7 +92,7 @@ export function align(text: string, anchors: Anchor[]): Piece[] {
   return anchors.flatMap((anchor, index) => {
     let part = words.filter((_, i) => placed[i] === index).join(" ");
     if (!part) return [];
-    const marker = markerOf(anchor.text);
+    const marker = restoreMarkers ? markerOf(anchor.text) : "";
     if (marker && !markerOf(part)) part = `${marker}${part}`;
     return [{ text: part, line: anchor.line }];
   });

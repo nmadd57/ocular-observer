@@ -156,12 +156,34 @@ spelling = createSpelling({
   editor: body,
   show: () => setPreview(false),
   replace: (text) => apply(() => ({ text, start: 0, end: 0 })),
+  enabled: () => settings.spelling,
 });
-const format = $<HTMLInputElement>("format");
-format.checked = settings.format;
-format.onchange = () => {
-  settings.format = format.checked;
-  saveSettings(settings);
+const features = $<HTMLFieldSetElement>("features");
+const toggles = [
+  ["format", "format"],
+  ["lists", "lists"],
+  ["headings", "headings"],
+  ["wrap", "wrap"],
+  ["spacing", "spacing"],
+  ["spell", "spelling"],
+] as const;
+function showFeatures() {
+  for (const id of ["lists", "headings", "wrap", "spacing"]) $<HTMLInputElement>(id).disabled = !settings.format;
+  spelling!.apply();
+}
+for (const [id, key] of toggles) {
+  const box = $<HTMLInputElement>(id);
+  box.checked = settings[key];
+  box.onchange = () => {
+    settings[key] = box.checked;
+    saveSettings(settings);
+    showFeatures();
+  };
+}
+showFeatures();
+const chosenFormat = () => {
+  const { format, lists, headings, wrap, spacing } = settings;
+  return format ? { lists, headings, wrap, spacing } : false;
 };
 
 /* ---------- Photos ---------- */
@@ -272,7 +294,7 @@ function setRunning(value: boolean) {
   running = value;
   pages.lock(value);
   engineBox.disabled = value;
-  format.disabled = value;
+  features.disabled = value;
   placement.disabled = value;
   $("transcribe").disabled = value || pageCount === 0;
   $("cancel").hidden = !value;
@@ -316,7 +338,7 @@ $("transcribe").onclick = async () => {
         const image = await snapshot(SIZES[engine === "page" && tries[attempt] === "cpu" ? "pageOnProcessor" : engine]);
         if (stopRequested) throw new DOMException("Cancelled", "AbortError");
         try {
-          text = await transcribe(engine, tries[attempt]!, format.checked, image, (update) => {
+          text = await transcribe(engine, tries[attempt]!, chosenFormat(), image, (update) => {
             if (update.type === "download") {
               const mb = (n: number) => Math.round(n / 1e6);
               progress.show(`${prefix}Loading model: ${mb(update.loaded)} of ${mb(update.total)} MB`, "download");

@@ -9,9 +9,10 @@ Live at [ocular.observer](https://ocular.observer).
 - Crop and rotate, several pages per note.
 - Transcriptions are laid out as Markdown: bullets, numbered lists, checkboxes
   and larger headings are recognised from the writing and where it sits, and
-  wrapped sentences are rejoined. With Full page, the Standard reader also runs
-  (another 80 MB download) to find which words are on which line. This can be
-  switched off.
+  wrapped sentences are rejoined. List detection, headings, line joining, blank
+  lines and spell check can each be switched off. With Full page, the Standard reader also runs
+  (another 80 MB download) to find which words are on which line, unless Markdown
+  formatting is off.
 - Markdown editor with preview and a spell checker (US English, with a personal
   word list); notes are saved in your browser.
 - Download `.md`, copy, share, or send to [Memos](https://usememos.com) or

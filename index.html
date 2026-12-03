@@ -49,7 +49,17 @@
             <option value="gpu">Graphics (GPU)</option>
           </select>
         </label>
-        <label class="row hint check"><input id="format" type="checkbox" /> Format as Markdown: lists, headings and paragraphs</label>
+        <fieldset id="features">
+          <legend>Features</legend>
+          <label class="row hint check"><input id="format" type="checkbox" /> Format as Markdown</label>
+          <div id="format-options">
+            <label class="row hint check"><input id="lists" type="checkbox" /> Detect bullets, numbers and checkboxes</label>
+            <label class="row hint check"><input id="headings" type="checkbox" /> Detect headings</label>
+            <label class="row hint check"><input id="wrap" type="checkbox" /> Join wrapped lines</label>
+            <label class="row hint check"><input id="spacing" type="checkbox" /> Blank lines between blocks</label>
+          </div>
+          <label class="row hint check"><input id="spell" type="checkbox" /> Spell check</label>
+        </fieldset>
         <div class="row">
           <button id="transcribe" type="button" class="primary" disabled>Transcribe</button>
           <button id="cancel" type="button" hidden>Cancel</button>

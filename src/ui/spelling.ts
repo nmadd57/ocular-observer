@@ -10,6 +10,7 @@ export function createSpelling(el: {
   editor: HTMLTextAreaElement;
   show(): void;
   replace(text: string): void;
+  enabled(): boolean;
 }) {
   const ignored = new Set<string>();
   let round = 0;
@@ -83,16 +84,23 @@ export function createSpelling(el: {
     void render();
   };
 
+  function reset() {
+    el.panel.hidden = true;
+    el.toggle.ariaExpanded = "false";
+    round++;
+    label();
+  }
+
   return {
     /** Call when the text has changed underneath: after transcribing or switching notes. */
     refresh() {
-      void render().catch(() => label());
+      if (el.enabled()) void render().catch(() => label());
     },
-    reset() {
-      el.panel.hidden = true;
-      el.toggle.ariaExpanded = "false";
-      round++;
-      label();
+    reset,
+    /** Shows or hides the feature; the dictionary is never loaded while it is off. */
+    apply() {
+      el.toggle.hidden = !el.enabled();
+      if (!el.enabled()) reset();
     },
   };
 }

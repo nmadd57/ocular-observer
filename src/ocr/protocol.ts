@@ -1,11 +1,14 @@
+import type { FormatOptions } from "../format/markdown";
 import type { EngineId, Placement } from "./engines";
+
+export type Format = FormatOptions | false;
 
 export interface TranscribeRequest {
   id: number;
   engine: EngineId;
   placement: Placement;
-  /** Lay the text out as Markdown. */
-  format: boolean;
+  /** How to lay the text out as Markdown, or false to leave it as read. */
+  format: Format;
   image: ImageBitmap;
 }
 

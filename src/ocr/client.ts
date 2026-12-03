@@ -1,5 +1,5 @@
 import type { EngineId, Placement } from "./engines";
-import type { TranscribeRequest, WorkerMessage } from "./protocol";
+import type { TranscribeRequest, WorkerMessage, Format } from "./protocol";
 
 export type Progress = Exclude<WorkerMessage, { type: "done" | "error" }>;
 
@@ -16,7 +16,7 @@ function stop() {
 export function transcribe(
   engine: EngineId,
   placement: Placement,
-  format: boolean,
+  format: Format,
   image: ImageBitmap,
   onProgress: (p: Progress) => void,
 ): Promise<string> {

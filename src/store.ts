@@ -10,6 +10,11 @@ export interface Settings {
   pageDevice: string;
   gpuFailed: boolean;
   format: boolean;
+  lists: boolean;
+  headings: boolean;
+  wrap: boolean;
+  spacing: boolean;
+  spelling: boolean;
   memosUrl: string;
   memosToken: string;
   memosVisibility: string;
@@ -53,6 +58,11 @@ export function loadSettings(): Settings {
     pageDevice: "auto",
     gpuFailed: false,
     format: true,
+    lists: true,
+    headings: true,
+    wrap: true,
+    spacing: true,
+    spelling: true,
     memosUrl: "",
     memosToken: "",
     memosVisibility: "PRIVATE",

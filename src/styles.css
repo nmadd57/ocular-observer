@@ -88,6 +88,11 @@ pre#partial { white-space: pre-wrap; color: var(--muted); max-height: 12rem; ove
 #details { font-size: 0.85rem; }
 .hint.check { flex-wrap: nowrap; cursor: pointer; }
 .hint.check input { min-height: auto; accent-color: var(--accent); }
+#features { display: flex; flex-direction: column; gap: 0.35rem; margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 0.4rem 0.75rem 0.6rem; }
+#features legend { padding: 0 0.3rem; font-size: 0.85rem; color: var(--muted); }
+#format-options { display: flex; flex-direction: column; gap: 0.35rem; padding-left: 1.5rem; }
+#format-options:has(input:disabled) { opacity: 0.5; }
+#spelling[hidden] { display: none; }
 #spelling { display: flex; flex-direction: column; gap: 0.4rem; max-height: 14rem; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 0.5rem; font-size: 0.9rem; }
 #spelling button { min-height: 2.2rem; padding: 0.25rem 0.6rem; }
 #spelling .word { border-color: var(--danger); }

@@ -11,6 +11,19 @@ export interface Piece {
   line?: Line;
 }
 
+/** Which parts of the Markdown formatting to apply. */
+export interface FormatOptions {
+  /** Bullets, numbers and checkboxes. */
+  lists: boolean;
+  headings: boolean;
+  /** Rejoin sentences that only wrapped because the paper ran out. */
+  wrap: boolean;
+  /** Blank lines between blocks, as spaced on the page. */
+  spacing: boolean;
+}
+
+export const ALL: FormatOptions = { lists: true, headings: true, wrap: true, spacing: true };
+
 interface Box {
   left: number;
   right: number;
@@ -116,7 +129,7 @@ function measure(all: Row[]) {
   };
 }
 
-export function toMarkdownLines(pieces: Piece[]): string {
+export function toMarkdownLines(pieces: Piece[], options: FormatOptions = ALL): string {
   const all = rows(pieces);
   const page = measure(all);
   const weakCounts = new Map<string, number>();
@@ -125,7 +138,7 @@ export function toMarkdownLines(pieces: Piece[]): string {
     if (mark) weakCounts.set(mark, (weakCounts.get(mark) ?? 0) + 1);
   }
   const weak = new Set([...weakCounts].filter(([, n]) => n >= 2).map(([mark]) => mark));
-  const items = all.map((row) => marker(row.text, weak));
+  const items = all.map((row) => (options.lists ? marker(row.text, weak) : { marker: "", body: row.text }));
   const listLeft = Math.min(...all.flatMap((r, i) => (items[i]!.marker && r.box ? [r.box.left] : [])));
 
   let out = "";
@@ -154,7 +167,7 @@ export function toMarkdownLines(pieces: Piece[]): string {
     const written = /^#{1,6}\s/.test(row.text);
     // Larger writing is both taller and wider; a slanted or looping line is only taller.
     const tall =
-      !!box && page.count >= 4 && box.height > page.height * 1.4 && !item.marker && row.text.length <= 40 &&
+      options.headings && !!box && page.count >= 4 && box.height > page.height * 1.4 && !item.marker && row.text.length <= 40 &&
       (box.right - box.left) / row.text.length > page.letter * 1.25 &&
       /^\p{Lu}/u.test(row.text) && !/\d|[.,;]$/.test(row.text);
     const kind = written || tall ? "heading" : item.marker ? "list" : "text";
@@ -167,7 +180,7 @@ export function toMarkdownLines(pieces: Piece[]): string {
 
     // A wrapped line: the one above ran to the margin and this one's first word would not have fitted.
     const wrapped =
-      !!box && !!before && !!previous && !gap && kind === "text" && previous.kind !== "heading" &&
+      options.wrap && !!box && !!before && !!previous && !gap && kind === "text" && previous.kind !== "heading" &&
       !previous.row.columns && !/[.!?:;]$/.test(previous.row.text) && /^\p{Ll}/u.test(row.text) &&
       before.right + (row.text.split(/\s+/)[0]!.length + 1) * page.letter > page.right &&
       before.right - page.left > (page.right - page.left) * 0.6 &&
@@ -185,7 +198,8 @@ export function toMarkdownLines(pieces: Piece[]): string {
       text = "  ".repeat(depth) + item.marker + item.body;
     } else if (tall && !written) text = `## ${row.text}`;
 
-    if (out) out += gap || (previous && previous.kind !== kind) || kind === "heading" ? "\n\n" : "\n";
+    const apart = options.spacing ? gap || (!!previous && previous.kind !== kind) || kind === "heading" : row.spaced;
+    if (out) out += apart ? "\n\n" : "\n";
     out += text;
     previous = { row, item, kind, start: box?.left ?? 0 };
   }

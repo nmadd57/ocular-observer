@@ -4,7 +4,7 @@ import { fileName, toMarkdown } from "../src/export/markdown";
 import { sendToMemos } from "../src/export/memos";
 import { sendToOutline } from "../src/export/outline";
 import { align } from "../src/format/align";
-import { tidy, toMarkdownLines } from "../src/format/markdown";
+import { ALL, tidy, toMarkdownLines } from "../src/format/markdown";
 import { findUnknown, replaceWord, suggestions, type Speller } from "../src/spell/check";
 import { cleanPage } from "../src/ocr/cleanup";
 import { detectorSize, linesFromMap } from "../src/ocr/detect";
@@ -156,6 +156,16 @@ describe("Markdown formatting", () => {
     expect(toMarkdownLines([at("• buy wood", 0), at("check pump", 1, { left: 135 }), at("• spare fuses", 2)])).toBe("- buy wood\n- check pump\n- spare fuses");
     const out = toMarkdownLines([at("one two three", 0), at("four five six", 1), at("Seven eight", 2, { height: 70 }), at("nine ten more", 3)]);
     expect(out).not.toContain("#");
+  });
+  it("lets each kind of formatting be switched off", () => {
+    const page = [at("• buy wood", 0), at("We will supply all materials and re-", 3), at("move the old plaster around both", 4)];
+    expect(toMarkdownLines(page, { ...ALL, lists: false })).toContain("• buy wood");
+    expect(toMarkdownLines(page, { ...ALL, wrap: false })).toContain("re-\nmove");
+    expect(toMarkdownLines(page, { ...ALL, spacing: false })).not.toContain("\n\n");
+    const title = { text: "Garage", line: { cx: 220, cy: 100, width: 240, height: 70, angle: 0 } };
+    const body = [title, at("paint the door", 1), at("fix the light", 2), at("order salt", 3)];
+    expect(toMarkdownLines(body)).toContain("## Garage");
+    expect(toMarkdownLines(body, { ...ALL, headings: false })).not.toContain("#");
   });
   it("leaves numbers that are not lists alone", () => {
     const text = "**Total** due\n555-123-4567\n01234\n$450.00\n-5 degrees\n3.5 inches";

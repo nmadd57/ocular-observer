@@ -4,6 +4,7 @@ import { toMarkdownLines } from "../format/markdown";
 import { detectorInput, detectorSize, linesFromMap, type Line } from "./detect";
 import { download, type ModelFile } from "./download";
 import { assemble, type Read } from "./layout";
+import type { Format } from "./protocol";
 import { LINE_HEIGHT, decode, recogniserInput, recogniserWidth } from "./recognize";
 
 const HF = "https://huggingface.co/PaddlePaddle";
@@ -133,9 +134,9 @@ export async function readEach(page: ImageBitmap, report: Report): Promise<Read[
   return reads;
 }
 
-export async function readLines(page: ImageBitmap, format: boolean, report: Report): Promise<string> {
+export async function readLines(page: ImageBitmap, format: Format, report: Report): Promise<string> {
   const reads = await readEach(page, report);
-  return format ? toMarkdownLines(reads) : assemble(reads);
+  return format ? toMarkdownLines(reads, format) : assemble(reads);
 }
 
 /** Frees the line reader's memory before a larger model needs it. */

@@ -11,7 +11,7 @@ import { align } from "../format/align";
 import { toMarkdownLines, type Piece } from "../format/markdown";
 import { cleanPage } from "./cleanup";
 import { ENGINES, type EngineId, type Placement } from "./engines";
-import type { TranscribeRequest, WorkerMessage } from "./protocol";
+import type { Format, TranscribeRequest, WorkerMessage } from "./protocol";
 import type { Read } from "./layout";
 import { context, locateLines, readEach, readLines, unload, type Report } from "./lines";
 import { TILE, tiles, type Placed } from "./tiles";
@@ -160,7 +160,7 @@ function compose(page: ImageBitmap, placed: Placed[]): RawImage {
   return new RawImage(ctx.getImageData(0, 0, TILE.width, TILE.height).data, TILE.width, TILE.height, 4).rgb();
 }
 
-async function readPage(id: number, image: ImageBitmap, placement: Placement, format: boolean): Promise<string> {
+async function readPage(id: number, image: ImageBitmap, placement: Placement, format: Format): Promise<string> {
   const report = { ...reportFor(id), partial: () => {} };
   // Formatting needs to know what is on each line, which the large model does not say.
   let reads: Read[] | undefined;
@@ -189,7 +189,7 @@ async function readPage(id: number, image: ImageBitmap, placement: Placement, fo
   if (!groups) {
     send({ id, type: "info", message: `Image sent to the model: ${image.width} × ${image.height}` });
     const whole = await recognise(reader, id, pixels(image), "", "");
-    return reads ? toMarkdownLines(align(whole, reads)) : whole;
+    return format && reads ? toMarkdownLines(align(whole, reads, format.lists), format) : whole;
   }
   let text = "";
   const pieces: Piece[] = [];
@@ -198,9 +198,12 @@ async function readPage(id: number, image: ImageBitmap, placement: Placement, fo
     const part = await recognise(reader, id, compose(image, group), `Part ${index + 1} of ${groups.length}: `, before);
     text = before + part;
     send({ id, type: "partial", text });
-    if (reads) pieces.push(...align(part, group.map((placed) => reads.find((read) => read.line === placed.line)!)));
+    if (format && reads) {
+      const anchors = group.map((placed) => reads.find((read) => read.line === placed.line)!);
+      pieces.push(...align(part, anchors, format.lists));
+    }
   }
-  return reads ? toMarkdownLines(pieces) : text.trim();
+  return format && reads ? toMarkdownLines(pieces, format) : text.trim();
 }
 
 self.onmessage = async ({ data }: MessageEvent<TranscribeRequest>) => {
