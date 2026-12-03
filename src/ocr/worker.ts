@@ -8,11 +8,12 @@ import {
   type ProgressInfo,
 } from "@huggingface/transformers";
 import { align } from "../format/align";
-import { tidy, toMarkdownLines, type Piece } from "../format/markdown";
+import { toMarkdownLines, type Piece } from "../format/markdown";
 import { cleanPage } from "./cleanup";
 import { ENGINES, type EngineId, type Placement } from "./engines";
 import type { TranscribeRequest, WorkerMessage } from "./protocol";
-import { context, locateLines, readLines, type Report } from "./lines";
+import type { Read } from "./layout";
+import { context, locateLines, readEach, readLines, unload, type Report } from "./lines";
 import { TILE, tiles, type Placed } from "./tiles";
 
 const oldSafari = /^((?!chrome|android).)*version\/(1\d|2[0-5])\b.*safari/i.test(navigator.userAgent);
@@ -160,11 +161,19 @@ function compose(page: ImageBitmap, placed: Placed[]): RawImage {
 }
 
 async function readPage(id: number, image: ImageBitmap, placement: Placement, format: boolean): Promise<string> {
+  const report = { ...reportFor(id), partial: () => {} };
+  // Formatting needs to know what is on each line, which the large model does not say.
+  let reads: Read[] | undefined;
+  if (format) {
+    reads = await readEach(image, report);
+    await unload();
+  }
+
   // Find the lines first: the detector is small, and a blank page needs no large model.
   let groups: Placed[][] | undefined;
   if (placement === "gpu") {
     send({ id, type: "status", message: "Finding lines…" });
-    groups = tiles(await locateLines(image, reportFor(id)));
+    groups = tiles(reads?.map((read) => read.line) ?? (await locateLines(image, report)));
     if (!groups.length) return "";
     const count = groups.reduce((sum, group) => sum + group.length, 0);
     send({ id, type: "info", message: `Image ${image.width} × ${image.height}: ${count} lines in ${groups.length} tiles` });
@@ -180,7 +189,7 @@ async function readPage(id: number, image: ImageBitmap, placement: Placement, fo
   if (!groups) {
     send({ id, type: "info", message: `Image sent to the model: ${image.width} × ${image.height}` });
     const whole = await recognise(reader, id, pixels(image), "", "");
-    return format ? tidy(whole) : whole;
+    return reads ? toMarkdownLines(align(whole, reads)) : whole;
   }
   let text = "";
   const pieces: Piece[] = [];
@@ -189,9 +198,9 @@ async function readPage(id: number, image: ImageBitmap, placement: Placement, fo
     const part = await recognise(reader, id, compose(image, group), `Part ${index + 1} of ${groups.length}: `, before);
     text = before + part;
     send({ id, type: "partial", text });
-    pieces.push(...align(part, group.map((placed) => placed.line)));
+    if (reads) pieces.push(...align(part, group.map((placed) => reads.find((read) => read.line === placed.line)!)));
   }
-  return format ? toMarkdownLines(pieces) : text.trim();
+  return reads ? toMarkdownLines(pieces) : text.trim();
 }
 
 self.onmessage = async ({ data }: MessageEvent<TranscribeRequest>) => {

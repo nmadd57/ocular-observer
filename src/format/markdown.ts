@@ -51,6 +51,9 @@ function marker(text: string, weak: Set<string>): Item {
   return { marker: "", body: text };
 }
 
+/** The Markdown list marker a line starts with, or nothing. */
+export const markerOf = (text: string) => marker(text.trim(), new Set()).marker;
+
 function quantile(values: number[], q: number): number {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);

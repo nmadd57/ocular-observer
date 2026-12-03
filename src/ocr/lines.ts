@@ -107,7 +107,8 @@ export async function locateLines(page: ImageBitmap, report: Report): Promise<Li
   return findLines(await loadDetector(report), page);
 }
 
-export async function readLines(page: ImageBitmap, format: boolean, report: Report): Promise<string> {
+/** Every line of writing on the page with the Standard engine's reading of it. */
+export async function readEach(page: ImageBitmap, report: Report): Promise<Read[]> {
   report.status("Loading model…");
   models ??= load(report).catch((error) => {
     models = undefined;
@@ -129,5 +130,17 @@ export async function readLines(page: ImageBitmap, format: boolean, report: Repo
     reads.push({ line, text: score >= MIN_CONFIDENCE ? text : "" });
     report.partial(assemble(reads));
   }
+  return reads;
+}
+
+export async function readLines(page: ImageBitmap, format: boolean, report: Report): Promise<string> {
+  const reads = await readEach(page, report);
   return format ? toMarkdownLines(reads) : assemble(reads);
+}
+
+/** Frees the line reader's memory before a larger model needs it. */
+export async function unload() {
+  const loaded = await models?.catch(() => undefined);
+  models = detectorSession = undefined;
+  await Promise.all([loaded?.detector.release(), loaded?.recogniser.release()]);
 }

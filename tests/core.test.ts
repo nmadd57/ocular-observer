@@ -186,12 +186,15 @@ describe("Markdown formatting", () => {
     ]);
     expect(out).toBe("## Garage\n\npaint the door\nfix light today\norder salt\n\ncall Sam");
   });
-  it("splits lines a model ran together, following the lines on the page", () => {
-    const lines = ["replace the rack fan", "invoice is still open", "test the generator"].map((t, i) => at(t, i).line);
-    const pieces = align("replace the rack fan invoice is still open test the generator", lines);
-    expect(pieces.map((p) => p.text)).toEqual(["replace the rack fan", "invoice is still open", "test the generator"]);
-    expect(align("replace the rack fan\ninvoice is still open test the generator", lines).map((p) => p.line)).toEqual(lines);
-    expect(align("a\nb\nc\nd", lines).every((p) => !p.line)).toBe(true);
+  it("puts a model's words back on the lines of the page and restores bullets", () => {
+    const reads = [at("Cabin weekend", 0), at("• buy firewood and kindling", 1), at("• check the waler pump", 2), at("- spare fuses", 3), at("1. leave at noon", 4)];
+    const pieces = align("Cabin weekend buy firewood\n\nand kindling check the\nwater pump - spare\nfuses 1.\n\nleave at noon", reads);
+    expect(pieces.map((p) => p.text)).toEqual(["Cabin weekend", "- buy firewood and kindling", "- check the water pump", "- spare fuses", "1. leave at noon"]);
+    expect(pieces.map((p) => p.line)).toEqual(reads.map((r) => r.line));
+  });
+  it("keeps a model's own lines when the quick reading is unrelated, and keeps tables", () => {
+    expect(align("alpha beta\ngamma", [at("zzqx vvkk", 0)]).every((p) => !p.line)).toBe(true);
+    expect(align("| a | b |", [at("a b", 0)])).toEqual([{ text: "| a | b |" }]);
   });
 });
 

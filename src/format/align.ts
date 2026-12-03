@@ -1,60 +1,99 @@
 import type { Line } from "../ocr/detect";
-import type { Piece } from "./markdown";
+import { markerOf, type Piece } from "./markdown";
 
-/** Cuts text into parts whose lengths follow the given weights, only ever between words. */
-function share(text: string, weights: number[]): string[] {
-  const words = text.split(/\s+/).filter(Boolean);
-  const total = weights.reduce((a, b) => a + b, 0);
-  const length = words.join(" ").length;
-  const parts: string[] = [];
-  let used = 0;
-  let wanted = 0;
-  let next = 0;
-  for (let i = 0; i < weights.length - 1; i++) {
-    wanted += (weights[i]! / total) * length;
-    const part: string[] = [];
-    const mustLeave = weights.length - 1 - i;
-    while (next < words.length - mustLeave && (!part.length || used + words[next]!.length / 2 < wanted)) {
-      used += words[next]!.length + 1;
-      part.push(words[next++]!);
+/** A quick reading of one line on the page, used only to know which words are on it. */
+export interface Anchor {
+  line: Line;
+  text: string;
+}
+
+const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** For each character of `a`, the position in `b` it lines up with, or -1. */
+function matches(a: string, b: string): Int32Array {
+  const width = b.length + 1;
+  const cost = new Uint32Array((a.length + 1) * width);
+  for (let i = 0; i <= a.length; i++) {
+    for (let j = 0; j <= b.length; j++) {
+      cost[i * width + j] =
+        i && j
+          ? Math.min(
+              cost[(i - 1) * width + j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1),
+              cost[(i - 1) * width + j]! + 1,
+              cost[i * width + j - 1]! + 1,
+            )
+          : i + j;
     }
-    parts.push(part.join(" "));
   }
-  parts.push(words.slice(next).join(" "));
-  return parts;
+  const out = new Int32Array(a.length).fill(-1);
+  for (let i = a.length, j = b.length; i > 0 && j > 0; ) {
+    const here = cost[i * width + j]!;
+    if (here === cost[(i - 1) * width + j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1)) {
+      if (a[i - 1] === b[j - 1]) out[i - 1] = j - 1;
+      i--;
+      j--;
+    } else if (here === cost[(i - 1) * width + j]! + 1) i--;
+    else j--;
+  }
+  return out;
 }
 
 /**
- * Matches a model's transcription of several lines to the lines that were found
- * on the page, splitting any that the model ran together. If the model wrote
- * more lines than were found, their positions are left unknown.
+ * The large model writes good words but does not keep the page's line breaks.
+ * This puts each of its words back on the line where a quick reading of that
+ * line found it, and restores list markers it left out. If the two readings
+ * have too little in common, the model's own lines are returned unplaced.
  */
-export function align(text: string, lines: Line[]): Piece[] {
-  const written = text.split("\n").map((l) => l.trim()).filter(Boolean);
-  if (written.length > lines.length || written.some((l) => l.startsWith("|") || l.startsWith("```"))) {
-    return written.map((l) => ({ text: l }));
+export function align(text: string, anchors: Anchor[]): Piece[] {
+  const own = () => text.split("\n").map((l) => ({ text: l.trim() }));
+  if (/^\s*(\||```)/m.test(text)) return own();
+
+  const words = text.split(/\s+/).filter(Boolean);
+  const wordAt: number[] = [];
+  const written = words.map((word, index) => {
+    const letters = bare(word);
+    for (let i = 0; i < letters.length; i++) wordAt.push(index);
+    return letters;
+  }).join("");
+  const lineAt: number[] = [];
+  const quick = anchors.map((anchor, index) => {
+    const letters = bare(anchor.text);
+    for (let i = 0; i < letters.length; i++) lineAt.push(index);
+    return letters;
+  }).join("");
+  // The table grows with the square of the length; no page of handwriting comes near this.
+  if (!written || !quick || written.length * quick.length > 25_000_000) return own();
+
+  const votes = words.map(() => new Map<number, number>());
+  let shared = 0;
+  matches(written, quick).forEach((at, i) => {
+    if (at < 0) return;
+    shared++;
+    const tally = votes[wordAt[i]!]!;
+    tally.set(lineAt[at]!, (tally.get(lineAt[at]!) ?? 0) + 1);
+  });
+  if (shared < Math.min(written.length, quick.length) * 0.4) return own();
+
+  const placed: (number | undefined)[] = [];
+  let reached = 0;
+  for (const tally of votes) {
+    const best = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (best !== undefined) reached = Math.max(reached, best);
+    placed.push(best === undefined ? undefined : reached);
   }
-  const pieces: Piece[] = [];
-  const total = written.join(" ").length;
-  const width = lines.reduce((sum, l) => sum + l.width, 0);
-  let line = 0;
-  let characters = 0;
-  let covered = 0;
-  for (const [index, part] of written.entries()) {
-    characters += part.length + 1;
-    // Take detected lines until their share of the width matches the share of the text.
-    let end = line + 1;
-    covered += lines[line]!.width;
-    const spare = lines.length - (written.length - index - 1);
-    while (end < spare && (index === written.length - 1 || (covered + lines[end]!.width / 2) / width < characters / total)) {
-      covered += lines[end]!.width;
-      end++;
-    }
-    const group = lines.slice(line, end);
-    const words = part.split(/\s+/).length;
-    const parts = group.length > 1 && words >= group.length ? share(part, group.map((l) => l.width)) : [part];
-    parts.forEach((p, i) => pieces.push({ text: p, line: group[i] }));
-    line = end;
+  // A word with nothing in common stays with the one before; a lone bullet or dash goes with what follows.
+  for (let i = 0; i < words.length; i++) {
+    if (placed[i] !== undefined) continue;
+    const next = placed.slice(i + 1).find((p) => p !== undefined);
+    const leading = !bare(words[i]!) && markerOf(`${words[i]} x`) !== "";
+    placed[i] = (leading ? next : placed[i - 1]) ?? placed[i - 1] ?? next ?? 0;
   }
-  return pieces;
+
+  return anchors.flatMap((anchor, index) => {
+    let part = words.filter((_, i) => placed[i] === index).join(" ");
+    if (!part) return [];
+    const marker = markerOf(anchor.text);
+    if (marker && !markerOf(part)) part = `${marker}${part}`;
+    return [{ text: part, line: anchor.line }];
+  });
 }
