@@ -17,7 +17,7 @@
     "dompurify": "3.5.1",
     "marked": "18.4.0",
     "nspell": "2.1.5",
-    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0"
+    "onnxruntime-web": "1.31.1"
   },
   "devDependencies": {
     "@types/nspell": "2.1.6",
