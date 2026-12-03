@@ -1,0 +1,14 @@
+import type { EngineId } from "./engines";
+
+export interface TranscribeRequest {
+  id: number;
+  engine: EngineId;
+  image: ImageBitmap;
+}
+
+export type WorkerMessage =
+  | { id: number; type: "download"; loaded: number; total: number }
+  | { id: number; type: "status"; message: string }
+  | { id: number; type: "partial"; text: string }
+  | { id: number; type: "done"; text: string }
+  | { id: number; type: "error"; message: string };

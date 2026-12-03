@@ -1,0 +1,26 @@
+{
+  "name": "ocular-observer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Transcribe handwritten notes from a phone camera, entirely in the browser",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/copy-ort.mjs && vite",
+    "build": "node scripts/copy-ort.mjs && tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "4.3.2",
+    "dompurify": "3.5.1",
+    "marked": "18.4.0"
+  },
+  "devDependencies": {
+    "@webgpu/types": "0.1.74",
+    "jsdom": "31.0.1",
+    "typescript": "7.0.2",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  }
+}

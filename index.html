@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0d1117" />
+    <meta name="description" content="Transcribe handwritten notes with an AI model that runs in your browser. Photos never leave your device." />
+    <title>ocular.observer — handwriting to Markdown</title>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1><img src="/icon.svg" alt="" width="28" height="28" /> ocular<span>.observer</span></h1>
+      <nav>
+        <button id="theme" type="button" class="ghost" aria-label="Switch colour theme">Light</button>
+        <button id="open-settings" type="button" class="ghost">Settings</button>
+      </nav>
+    </header>
+
+    <main>
+      <section id="capture" aria-labelledby="capture-title">
+        <h2 id="capture-title">1. Photograph</h2>
+        <div class="row">
+          <label class="button primary">Take photo<input id="camera" type="file" accept="image/*" capture="environment" hidden /></label>
+          <label class="button">Choose images<input id="files" type="file" accept="image/*" multiple hidden /></label>
+        </div>
+        <p class="hint" id="empty">Or drop or paste an image here. Flat page, even light, and cropped to the writing works best.</p>
+        <div id="stage" hidden>
+          <div id="thumbs" class="thumbs"></div>
+          <div class="frame"><canvas id="page" aria-label="Selected page. Drag to select an area to crop."></canvas></div>
+          <div class="row">
+            <button id="rotate" type="button">Rotate</button>
+            <button id="crop" type="button" disabled>Crop to selection</button>
+            <button id="reset" type="button">Reset</button>
+            <button id="remove" type="button" class="danger">Remove</button>
+          </div>
+        </div>
+
+        <h2>2. Transcribe</h2>
+        <fieldset id="engines"><legend class="sr">Model</legend></fieldset>
+        <div class="row">
+          <button id="transcribe" type="button" class="primary" disabled>Transcribe</button>
+          <button id="cancel" type="button" hidden>Cancel</button>
+        </div>
+        <div id="progress" hidden>
+          <p id="status" role="status"></p>
+          <progress id="bar" max="1"></progress>
+          <pre id="partial"></pre>
+        </div>
+        <p class="hint">The model is downloaded from Hugging Face the first time and then kept by your browser. Your photos are processed on this device.</p>
+      </section>
+
+      <section id="editor" aria-labelledby="editor-title">
+        <h2 id="editor-title">3. Edit</h2>
+        <div class="row">
+          <select id="notes" aria-label="Saved notes"></select>
+          <button id="new-note" type="button">New</button>
+          <button id="delete-note" type="button" class="danger">Delete</button>
+        </div>
+        <input id="title" type="text" placeholder="Title" aria-label="Title" autocomplete="off" />
+        <div class="row toolbar">
+          <button type="button" data-prefix="## ">Heading</button>
+          <button type="button" data-wrap="**"><b>B</b></button>
+          <button type="button" data-wrap="_"><i>I</i></button>
+          <button type="button" data-prefix="- ">List</button>
+          <button type="button" data-prefix="- [ ] ">Task</button>
+          <button type="button" id="join" title="Merge wrapped lines into paragraphs">Join lines</button>
+          <button type="button" id="toggle-preview" aria-pressed="false">Preview</button>
+        </div>
+        <textarea id="body" placeholder="Transcribed text appears here. Markdown works." aria-label="Note text in Markdown" spellcheck="true"></textarea>
+        <div id="preview" class="preview" hidden></div>
+
+        <h2>4. Export</h2>
+        <div class="row">
+          <button id="download" type="button" class="primary">Download .md</button>
+          <button id="copy" type="button">Copy</button>
+          <button id="share" type="button" hidden>Share</button>
+          <button id="to-memos" type="button">Send to Memos</button>
+          <button id="to-outline" type="button">Send to Outline</button>
+        </div>
+        <p id="result" role="status"></p>
+      </section>
+    </main>
+
+    <dialog id="settings">
+      <form method="dialog">
+        <h2>Settings</h2>
+        <fieldset>
+          <legend>Memos</legend>
+          <label>Instance address<input name="memosUrl" type="url" placeholder="https://memos.example.com" autocomplete="off" /></label>
+          <label>Access token<input name="memosToken" type="password" autocomplete="off" /></label>
+          <label>Visibility
+            <select name="memosVisibility">
+              <option value="PRIVATE">Private</option>
+              <option value="PROTECTED">Signed-in users</option>
+              <option value="PUBLIC">Public</option>
+            </select>
+          </label>
+        </fieldset>
+        <fieldset>
+          <legend>Outline</legend>
+          <label>Instance address<input name="outlineUrl" type="url" placeholder="https://outline.example.com" autocomplete="off" /></label>
+          <label>API key<input name="outlineToken" type="password" autocomplete="off" /></label>
+          <label>Collection
+            <select name="outlineCollection"><option value="">Save as draft (no collection)</option></select>
+          </label>
+          <button id="load-collections" type="button">Load collections</button>
+          <p id="collections-status" class="hint" role="status"></p>
+        </fieldset>
+        <label class="check"><input name="rememberTokens" type="checkbox" /> Remember tokens on this device (otherwise they are forgotten when the tab closes)</label>
+        <details>
+          <summary>Help: connecting a self-hosted app</summary>
+          <p>Your browser talks to your instance directly, so it must be served over HTTPS.</p>
+          <p><b>Memos</b> accepts token requests from other sites as it is.</p>
+          <p><b>Outline</b> does not send CORS headers on its API. Add them at your reverse proxy for <code>/api/*</code>: see the <a href="https://github.com/nmadd57/ocular-observer#outline-needs-a-reverse-proxy-rule" target="_blank" rel="noopener noreferrer">setup notes</a>.</p>
+          <p>If the instance is only on your home network, the browser may ask for permission to reach local devices.</p>
+        </details>
+        <div class="row end">
+          <button id="close-settings" type="button">Cancel</button>
+          <button value="save" class="primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <footer><a href="https://github.com/nmadd57/ocular-observer" target="_blank" rel="noopener noreferrer">Source</a></footer>
+  </body>
+</html>

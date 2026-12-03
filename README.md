@@ -1,0 +1,123 @@
+# ocular.observer
+
+Photograph handwritten notes with your phone, have them transcribed by an AI
+model running **in your browser**, tidy up the text, and export it as Markdown.
+
+Live at [ocular.observer](https://ocular.observer).
+
+- Photos are processed on your device and never uploaded.
+- Crop and rotate, several pages per note.
+- Markdown editor with preview; notes are saved in your browser.
+- Download `.md`, copy, share, or send to [Memos](https://usememos.com) or
+  [Outline](https://www.getoutline.com).
+- Dark theme by default, with a light one.
+
+## Models
+
+| Engine | Model | Download | Needs |
+| --- | --- | --- | --- |
+| Standard | [TrOCR base handwritten](https://huggingface.co/Xenova/trocr-base-handwritten) (MIT) | about 345 MB | any modern browser |
+| Full page | [GLM-OCR](https://huggingface.co/onnx-community/GLM-OCR-ONNX) (MIT) | about 650–750 MB | WebGPU and plenty of memory |
+
+Both run with [Transformers.js](https://github.com/huggingface/transformers.js).
+Weights come from Hugging Face on first use, pinned to a specific commit, and
+are cached by the browser.
+
+The Standard engine reads English only. The page is split into lines first, so
+it works best on a flat, evenly lit photo cropped to the writing, with lines
+that do not overlap. Always check the output against the original.
+
+## Exporting to self-hosted apps
+
+Requests go straight from your browser to your instance, which must use HTTPS.
+Tokens are forgotten when the tab closes unless you ask to keep them.
+
+### Memos
+
+Create an access token in your account settings and enter it with the instance
+address. Memos allows token requests from other sites without extra setup.
+
+### Outline needs a reverse proxy rule
+
+Outline's API does not send CORS headers, so the browser blocks the request
+until your reverse proxy adds them. Create an API key in Outline, then allow
+this site on `/api/` only.
+
+Caddy:
+
+```
+outline.example.com {
+	@preflight {
+		method OPTIONS
+		path /api/*
+		header Origin https://ocular.observer
+	}
+	handle @preflight {
+		header Access-Control-Allow-Origin https://ocular.observer
+		header Access-Control-Allow-Methods "POST, OPTIONS"
+		header Access-Control-Allow-Headers "Authorization, Content-Type, Accept"
+		respond 204
+	}
+	handle {
+		@app {
+			path /api/*
+			header Origin https://ocular.observer
+		}
+		header @app Access-Control-Allow-Origin https://ocular.observer
+		reverse_proxy outline:3000
+	}
+}
+```
+
+nginx:
+
+```nginx
+# in the http block
+map $http_origin $ocular_origin {
+    default "";
+    "https://ocular.observer" $http_origin;
+}
+
+# in the server block, alongside your existing "location /"
+location /api/ {
+    add_header Access-Control-Allow-Origin  $ocular_origin always;
+    add_header Access-Control-Allow-Methods "POST, OPTIONS" always;
+    add_header Access-Control-Allow-Headers "Authorization, Content-Type, Accept" always;
+    add_header Vary Origin always;
+    if ($request_method = OPTIONS) { return 204; }
+    proxy_pass http://outline:3000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+}
+```
+
+Do not add `Access-Control-Allow-Credentials`: this site sends a token and no
+cookies.
+
+## Development
+
+Needs Node.js 22.
+
+```sh
+npm ci --ignore-scripts
+npm run dev
+npm test
+npm run build
+```
+
+## Deployment
+
+Pushing to `main` runs the audit, tests and build, then publishes to GitHub
+Pages. DNS for the custom domain:
+
+| Type | Name | Value |
+| --- | --- | --- |
+| A | `@` | `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153` |
+| AAAA | `@` | `2606:50c0:8000::153`, `2606:50c0:8001::153`, `2606:50c0:8002::153`, `2606:50c0:8003::153` |
+| CNAME | `www` | `nmadd57.github.io` |
+
+## License
+
+MIT, see [LICENSE](LICENSE). The models and dependencies carry their own
+licences.
